@@ -1,4 +1,5 @@
 import crypto from "crypto";
+import nodemailer from "nodemailer";
 
 interface OtpRecord {
   email: string;
@@ -22,6 +23,21 @@ function hashOtp(email: string, otp: string): string {
     .digest("hex");
 }
 
+function buildOtpHtml(otp: string): string {
+  return `<div style="font-family:Inter,Arial,sans-serif;max-width:480px;margin:0 auto;padding:28px;background:#071122;color:#f8fafc;border-radius:16px;border:1px solid #1e3558;">
+    <h2 style="margin:0 0 8px;color:#2dd4bf;font-size:20px;">FinGuard Email Verification</h2>
+    <p style="color:#cbd5e1;font-size:14px;line-height:1.5;margin:0 0 18px;">
+      Use this one-time verification code to complete your FinGuard account signup. It expires in <strong>5 minutes</strong>.
+    </p>
+    <div style="font-size:32px;letter-spacing:10px;font-weight:800;text-align:center;padding:16px;background:#0b1a33;border-radius:12px;border:1px solid #2b4a78;color:#ffffff;font-family:monospace;">
+      ${otp}
+    </div>
+    <p style="color:#94a3b8;font-size:12px;margin:18px 0 0;">
+      Never share this code with anyone. If you did not request this, you can safely ignore this email.
+    </p>
+  </div>`;
+}
+
 class OtpService {
   private records = new Map<string, OtpRecord>();
 
@@ -30,7 +46,7 @@ class OtpService {
     expiresInSec: number;
     deliveryMode: "email_provider" | "demo_preview";
     demoOtp?: string;
-    cooldownRemainingSec?: number;
+    provider?: "gmail_smtp" | "resend" | "demo";
   }> {
     const email = emailInput.trim().toLowerCase();
     const existing = this.records.get(email);
@@ -52,46 +68,73 @@ class OtpService {
       attempts: 0,
     });
 
-    // Optional real email delivery via Resend API (no extra npm dependency)
-    const resendKey = process.env.RESEND_API_KEY?.trim();
-    const mailFrom = process.env.MAIL_FROM?.trim() || "FinGuard <onboarding@resend.dev>";
+    const mailFrom =
+      process.env.MAIL_FROM?.trim() ||
+      (process.env.SMTP_USER ? `FinGuard <${process.env.SMTP_USER.trim()}>` : "FinGuard <onboarding@resend.dev>");
 
-    if (resendKey) {
-      try {
-        const resp = await fetch("https://api.resend.com/emails", {
-          method: "POST",
-          headers: {
-            Authorization: `Bearer ${resendKey}`,
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({
-            from: mailFrom,
-            to: [email],
-            subject: `FinGuard Verification Code: ${otp}`,
-            html: `<div style="font-family:Inter,Arial,sans-serif;padding:24px;background:#071122;color:#f8fafc;border-radius:12px;">
-              <h2 style="margin:0 0 8px;color:#2dd4bf;">FinGuard Email Verification</h2>
-              <p style="color:#cbd5e1;font-size:14px;">Use this one-time code to verify your account. It expires in 5 minutes.</p>
-              <div style="font-size:32px;letter-spacing:8px;font-weight:700;margin:20px 0;color:#ffffff;font-family:monospace;">${otp}</div>
-              <p style="color:#94a3b8;font-size:12px;">If you did not request this code, ignore this email.</p>
-            </div>`,
-          }),
-        });
-        if (resp.ok) {
-          return {
-            sent: true,
-            expiresInSec: OTP_TTL_MS / 1000,
-            deliveryMode: "email_provider",
-          };
-        }
-      } catch {
-        // Fall back to demo_preview if provider request fails
-      }
+    // 1. Primary: Gmail SMTP / Custom SMTP (works to ANY Gmail inbox with a free Google App Password)
+    const smtpUser = process.env.SMTP_USER?.trim();
+    const smtpPass = process.env.SMTP_PASS?.replace(/\s+/g, "").trim();
+    if (smtpUser && smtpPass) {
+      const host = process.env.SMTP_HOST?.trim() || "smtp.gmail.com";
+      const port = Number(process.env.SMTP_PORT ?? 465);
+      const transporter = nodemailer.createTransport({
+        host,
+        port,
+        secure: port === 465,
+        auth: { user: smtpUser, pass: smtpPass },
+      });
+
+      await transporter.sendMail({
+        from: mailFrom,
+        to: email,
+        subject: `FinGuard Verification Code: ${otp}`,
+        text: `Your FinGuard verification code is ${otp}. It expires in 5 minutes.`,
+        html: buildOtpHtml(otp),
+      });
+
+      return {
+        sent: true,
+        expiresInSec: OTP_TTL_MS / 1000,
+        deliveryMode: "email_provider",
+        provider: "gmail_smtp",
+      };
     }
 
+    // 2. Secondary: Resend API (when RESEND_API_KEY is configured)
+    const resendKey = process.env.RESEND_API_KEY?.trim();
+    if (resendKey) {
+      const resp = await fetch("https://api.resend.com/emails", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${resendKey}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          from: mailFrom,
+          to: [email],
+          subject: `FinGuard Verification Code: ${otp}`,
+          html: buildOtpHtml(otp),
+        }),
+      });
+      if (!resp.ok) {
+        const errBody = await resp.text().catch(() => "");
+        throw new Error(`EMAIL_SEND_FAILED:${errBody || resp.status}`);
+      }
+      return {
+        sent: true,
+        expiresInSec: OTP_TTL_MS / 1000,
+        deliveryMode: "email_provider",
+        provider: "resend",
+      };
+    }
+
+    // 3. Local/Demo preview fallback (no mail credentials configured)
     return {
       sent: true,
       expiresInSec: OTP_TTL_MS / 1000,
       deliveryMode: "demo_preview",
+      provider: "demo",
       demoOtp: otp,
     };
   }
@@ -104,9 +147,7 @@ class OtpService {
     const otp = otpInput.trim();
     const record = this.records.get(email);
 
-    if (!record) {
-      throw new Error("OTP_NOT_FOUND");
-    }
+    if (!record) throw new Error("OTP_NOT_FOUND");
     if (Date.now() > record.expiresAt) {
       this.records.delete(email);
       throw new Error("OTP_EXPIRED");

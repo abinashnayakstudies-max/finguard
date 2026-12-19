@@ -211,7 +211,7 @@ export function LoginView({ onAuthenticated }: Props) {
                           {demoOtp}
                         </strong>
                         <span className="block text-[10px] text-slate-400 mt-0.5">
-                          Set RESEND_API_KEY in .env to email real Gmail inboxes.
+                          Set SMTP_USER &amp; SMTP_PASS (Gmail App Password) on Render to email real inboxes.
                         </span>
                       </span>
                     )}
