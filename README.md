@@ -1,8 +1,33 @@
+<div align="center">
+
 # FinGuard
 
-> **Explainable, human-in-the-loop UPI fraud detection, mule-ring investigation, and compliance reporting.**
+### Explainable, Human-in-the-Loop UPI Fraud Detection, Mule-Ring Investigation & Compliance Reporting
 
-FinGuard uses a **cascaded ML-to-Agent architecture** built for India's real-time UPI payment rail: 100% of transactions are scored in **&lt;35 ms** by a histogram gradient-boosted model with SHAP &amp; counterfactual explanations, while only the top high-risk **HOLD** alerts (~3.4%) escalate to a **PII-masked LangGraph.js agent** with a 2-hop mule-network graph tool, hybrid RBI/NPCI policy RAG, bilingual Hindi/English nudges, and a **mandatory human approval gate** before any permanent freeze or FIU-IND STR filing.
+![Python](https://img.shields.io/badge/Python-3.12+-3776AB?logo=python&logoColor=white)
+![FastAPI](https://img.shields.io/badge/FastAPI-Microservice-009688?logo=fastapi&logoColor=white)
+![Node.js](https://img.shields.io/badge/Node.js-22+-339933?logo=node.js&logoColor=white)
+![TypeScript](https://img.shields.io/badge/TypeScript-5.7-3178C6?logo=typescript&logoColor=white)
+![LangGraph](https://img.shields.io/badge/LangGraph.js-Agentic_AI-1C3C3C?logo=langchain&logoColor=white)
+![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=06101b)
+![TailwindCSS](https://img.shields.io/badge/Tailwind_CSS-v4-06B6D4?logo=tailwindcss&logoColor=white)
+![Docker](https://img.shields.io/badge/Docker_Compose-Ready-2496ED?logo=docker&logoColor=white)
+
+**Cascaded ML-to-Agent Funnel** · **100% scored in &lt;35 ms** · **Top ~3% escalated to PII-masked AI Agent** · **Human-in-the-loop by design**
+
+</div>
+
+---
+
+## Why FinGuard?
+
+UPI transactions settle in **under 2 seconds**, leaving fraud teams milliseconds to act before funds vanish through layered mule accounts.
+
+| Challenge | How FinGuard Solves It |
+| :--- | :--- |
+| **Fraud moves in seconds** | A **3-tier risk router** (`Allow` / `30s Bilingual Nudge` / `Interim Hold`) applies graduated friction in real time without blocking genuine payers. |
+| **Alerts lack context** | Analysts receive **SHAP feature attributions**, **actionable counterfactuals**, and an **interactive 2-hop mule-ring graph** — never raw unexplained scores. |
+| **Audit & PII compliance** | Every outbound LLM prompt passes a **DPDP Act 2023 PII redaction gateway**, every decision cites verified **RBI / NPCI / FIU-IND clauses**, and no account can be permanently frozen without **human officer sign-off**. |
 
 ---
 
@@ -10,37 +35,69 @@ FinGuard uses a **cascaded ML-to-Agent architecture** built for India's real-tim
 
 ```mermaid
 flowchart LR
-  subgraph RT["REAL-TIME PATH (100% of events · <35 ms)"]
-    A["1. UPI Event"] --> B["2. ML + SHAP (<35ms)"]
+  subgraph RT["REAL-TIME PATH (100% of events · <35 ms SLA)"]
+    A["1. UPI Event\n(PaySim + behavioral signals)"] --> B["2. ML + SHAP\n(<35 ms scoring)"]
     B --> C{"3. 3-Tier Router"}
-    C -->|"< 0.35"| C1["ALLOW"]
-    C -->|"0.35 - 0.72"| C2["30s Bilingual Nudge"]
-    C -->|">= 0.72"| C3["Interim HOLD"]
+    C -->|"< 0.35"| C1["ALLOW\n(Instant settle)"]
+    C -->|"0.35 - 0.72"| C2["30s NUDGE\n(Hindi / English warning)"]
+    C -->|">= 0.72"| C3["INTERIM HOLD\n(Reversible)"]
   end
 
-  subgraph ESC["ESCALATED PATH (Top ~3% only)"]
-    C3 --> D["4. PII-Masked LangGraph Agent\n+ 2-Hop Mule Graph + Hybrid RAG"]
-    D --> E["5. Mandatory Human Approval\n+ FIU-IND STR Export"]
-    E --> F["6. Feedback + PSI Drift Check"]
+  subgraph ESC["ESCALATED PATH (Top ~3% HOLD alerts only)"]
+    C3 --> D["4. LangGraph.js Agent\nPII Redaction → 2-Hop Graph\n→ Hybrid Policy RAG → Case Report"]
+    D --> E["5. Mandatory Human Gate\nApprove Freeze + FIU-IND STR\nor Release False Positive"]
+    E --> F["6. Audit Trail & PSI Drift Monitor\n(Feedback loop)"]
   end
+```
+
+### LangGraph.js Escalated Workflow (`backend/src/services/agent.ts`)
+
+```text
+START
+  └─▶ pii_redact           Masks names, VPAs, phones, accounts, Aadhaar & PAN
+        └─▶ mule_graph_2hop  Builds 2-hop fan-in, shared device & cash-out graph
+              └─▶ policy_rag       Hybrid BM25 + TF-IDF vector RRF + reranker
+                    └─▶ case_report      Grounded summary + bilingual nudge + faithfulness check
+                          └─▶ human_approval_gate   Pauses for officer sign-off (RBI Clause 4.3)
+                                └─▶ END
 ```
 
 ---
 
-## Benchmark Results (Reproducible)
+## Key Features
 
-Evaluated out-of-time on **12,000 PaySim-schema + synthetic UPI behavioral events** (3.2% fraud rate, 16% hard negatives including festival high-value transfers, merchant pass-throughs, and stealth low-velocity fraudsters). Run `python ml-service/scripts/evaluate.py` to reproduce [`ml-service/artifacts/metrics.json`](./ml-service/artifacts/metrics.json).
+- **Real-Time ML Scoring (<35 ms SLA)**: 16 engineered UPI behavioral features (velocity, amount/30d avg ratio, balance drain, beneficiary fan-in, pass-through ratio, SIM-swap recency, screen-share overlay, near-threshold structuring, impossible travel). Automatically uses **XGBoost / LightGBM** when installed, or scikit-learn `HistGradientBoostingClassifier` locally.
+- **SHAP + Actionable Counterfactuals**: Explains why an alert fired and computes the minimum feature changes required to bring the score back to the safe tier.
+- **Interactive 2-Hop Mule-Ring Graph**: Visualizes inbound sender fan-in (hop 1), shared device clusters, beneficiary mule hubs (hop 0), and onward relay/cash-out flows (hop 2), with a one-click PII-masked / raw toggle.
+- **Hybrid Policy RAG + Faithfulness Verification**: Combines **BM25 + dense TF-IDF vector cosine + Reciprocal Rank Fusion (RRF) + cross-lexical reranking** over 5 curated Indian BFSI regulatory circulars (**Qdrant-ready** in Docker).
+- **DPDP Act PII Redaction Gateway**: Deterministically replaces direct identifiers with `[NAME_01]`, `[VPA_01]`, `[PHONE_01]`, `[ACCT_01]`, `[AADHAAR_01]`, and `[PAN_01]` before any prompt exits to Claude API or trace logs.
+- **Mandatory Human-in-the-Loop Gate**: AI can only apply reversible interim holds. Analysts approve a debit freeze + FIU-IND STR export, or release as a false positive (logging feedback for drift tracking).
+- **Bilingual Hindi & English Warning Nudge**: Live mobile preview with a 30-second cooling-off timer, tipping-off-safe wording, and a one-click customer dispute loop mapped to RBI's 3-day zero-liability policy.
+- **One-Click FIU-IND STR Export & Audit Trail**: Downloads structured JSON dossiers containing masked subject refs, indicators, SHAP factors, 2-hop graph summary, cited circulars, governance decision, and append-only audit logs.
+- **Live UPI Attack Simulator**: Inject `Normal`, `Mule Ring`, `Structuring`, `SIM Swap`, `Scam Call`, or `Phishing QR` events manually or via an auto-streaming SSE feed.
+
+---
+
+## Reproducible Benchmark Results
+
+Evaluated out-of-time on **12,000 PaySim-schema + synthetic UPI behavioral events** (3.2% fraud rate, 16% hard negatives including festival high-value transfers, merchant pass-throughs, and low-velocity stealth fraudsters). Full JSON output is committed at [`ml-service/artifacts/metrics.json`](./ml-service/artifacts/metrics.json).
 
 | Metric | FinGuard Result | Baseline / Target |
-| :--- | :--- | :--- |
-| **PR-AUC vs. rule baseline** | **0.9722** (+0.8059 lift) | Static rules: `0.1663` |
+| :--- | :---: | :---: |
+| **PR-AUC vs. rule baseline** | **0.9722** (`+0.8059` lift) | Static rules: `0.1663` |
 | **ROC-AUC** | **0.9985** | — |
 | **Recall @ 80% Precision** | **96.9%** | Static rules: `0.0%` |
 | **ML p50 / p95 Latency** | **3.50 ms / 4.91 ms** | Target SLA: `<35 ms` |
 | **3-Tier False-Positive Drop** | **58.6%** (`29 → 12` holds) | vs. naive single threshold |
 | **Escalation Rate to Agent** | **3.43%** | Target: `~2–4%` |
-| **RAG Hit@3 / Faithfulness** | **100% / 94.0%** | 10 canonical BFSI eval queries |
-| **Agent Tool-Call Success** | **100%** | Mandatory HITL & PII masking |
+| **RAG Hit@3 / Faithfulness** | **100% / 94.02%** | 10 canonical BFSI eval queries |
+| **Agent Tool-Call Success** | **100%** | PII masking & HITL enforced |
+
+Reproduce anytime:
+
+```bash
+python ml-service/scripts/evaluate.py
+```
 
 ---
 
@@ -48,123 +105,207 @@ Evaluated out-of-time on **12,000 PaySim-schema + synthetic UPI behavioral event
 
 | Layer | Technologies |
 | :--- | :--- |
-| **ML & Explainability** | Python, FastAPI, HistGradientBoosting (auto-upgrades to **XGBoost / LightGBM** when installed), **SHAP** (`TreeExplainer` + marginal log-odds fallback), counterfactuals, **Evidently / PSI-KS** drift monitor |
-| **RAG & Policy Grounding** | Hybrid **BM25 + dense TF-IDF vector cosine** with Reciprocal Rank Fusion (RRF), cross-lexical reranker, faithfulness verifier, **Qdrant-ready**, 5 curated RBI / NPCI / FIU-IND / DPDP circulars |
-| **GenAI & Privacy** | **DPDP Act 2023 PII redaction gateway** (`[VPA_01]`, `[PHONE_01]`, `[ACCT_01]`, `[AADHAAR_01]`, `[PAN_01]`, `[NAME_01]`), optional **Claude API** (`ANTHROPIC_API_KEY`) with deterministic grounded synthesizer fallback, **FIU-IND STR** JSON export, bilingual **Hindi & English** nudges |
-| **Agentic AI** | **LangGraph.js** `StateGraph` with cascaded escalation, 2-hop mule-ring graph tool, policy RAG tool, and mandatory human-in-the-loop approval gate |
-| **Backend & Simulator** | Node.js, TypeScript, Express, SSE live stream, PostgreSQL/Redis-ready with durable local & TTL cache fallbacks, live UPI attack simulator (Normal, Mule Ring, Structuring, SIM-Swap, Social Engineering, Phishing QR) |
-| **Frontend** | React 19, TypeScript, Tailwind CSS v4, Vite, live alert stream, interactive SVG 2-hop mule graph, SHAP & counterfactual panels, LangGraph trace & HITL controls, bilingual mobile nudge preview + customer dispute loop, Policy RAG chat |
+| **ML & Explainability** | Python, FastAPI, HistGradientBoosting (**XGBoost / LightGBM** supported), **SHAP** (`TreeExplainer` + marginal log-odds attribution), counterfactual search, **Evidently / PSI-KS** drift monitor |
+| **RAG & Policy Grounding** | Hybrid **BM25 + TF-IDF cosine** with RRF & reranker, faithfulness verifier, **Qdrant** adapter, 5 RBI / NPCI / FIU-IND / DPDP markdown policy documents |
+| **GenAI & Privacy** | DPDP Act deterministic PII redaction, optional **Claude API** (`ANTHROPIC_API_KEY`) with grounded local synthesizer fallback, Hindi/English nudges, FIU-IND STR export |
+| **Agentic AI** | **LangGraph.js** (`@langchain/langgraph`), cascaded escalation, 2-hop mule graph tool, mandatory human approval gate |
+| **Backend & Simulator** | Node.js, TypeScript, Express, SSE live stream, Zod validation, PostgreSQL & Redis adapters with local durable/TTL fallbacks |
+| **Frontend** | React 19, TypeScript, Tailwind CSS v4, Vite, Lucide icons |
+| **Infra** | Docker Compose (`postgres:16`, `redis:7`, `qdrant`, `ml-service`, `backend`, `frontend`) |
 
 ---
 
-## Repository Structure
+## Project Structure
 
 ```text
 finguard/
-├── docker-compose.yml            # Full stack: Postgres, Redis, Qdrant, ML, Backend, Frontend
-├── .env.example                  # Optional ANTHROPIC_API_KEY, DATABASE_URL, REDIS_URL, QDRANT_URL
+├── docker-compose.yml                # Full 6-service stack
+├── .env.example                      # Configuration template
 ├── ml-service/
+│   ├── Dockerfile
+│   ├── requirements.txt
 │   ├── app/
-│   │   ├── main.py               # FastAPI /score, /drift, /rag/query, /metrics
-│   │   ├── features.py           # 16 UPI behavioral features + static rule baseline
-│   │   ├── model.py              # XGBoost / LightGBM / HistGradientBoosting wrapper
-│   │   ├── explain.py            # SHAP attributions + counterfactual generator
-│   │   ├── drift.py              # PSI / KS drift monitor (Evidently-compatible)
-│   │   └── rag.py                # Hybrid BM25 + vector RRF + reranker + faithfulness
-│   ├── data/generate_data.py     # PaySim-schema + synthetic UPI fraud generator
-│   ├── policies/                 # RBI, NPCI OC-189, FIU-IND STR, DPDP Act markdown corpus
-│   ├── scripts/evaluate.py       # Trains model & writes artifacts/metrics.json
-│   └── tests/test_ml_service.py  # Pytest verification
+│   │   ├── main.py                   # FastAPI: /health, /score, /drift, /rag/query, /metrics
+│   │   ├── features.py               # 16 UPI features + static rule baseline
+│   │   ├── model.py                  # XGBoost / LightGBM / HistGradientBoosting trainer
+│   │   ├── explain.py                # SHAP attributions + counterfactuals
+│   │   ├── drift.py                  # PSI / KS drift monitor
+│   │   └── rag.py                    # Hybrid BM25 + vector RRF + faithfulness check
+│   ├── data/generate_data.py         # PaySim-schema + UPI behavioral generator
+│   ├── policies/                     # Curated RBI, NPCI, FIU-IND, DPDP circulars
+│   ├── scripts/evaluate.py           # Trains model & writes artifacts/metrics.json
+│   ├── artifacts/metrics.json        # Committed reproducible benchmark report
+│   └── tests/test_ml_service.py      # Pytest tests
 ├── backend/
+│   ├── Dockerfile
+│   ├── package.json
 │   └── src/
-│       ├── index.ts              # Express + SSE server & startup seed
-│       ├── routes/api.ts         # REST + SSE endpoints
+│       ├── index.ts                  # Express server + initial seed
+│       ├── config.ts                 # Env loader
+│       ├── types.ts                  # Shared domain models
+│       ├── data/policies.ts          # Embedded policy corpus fallback
+│       ├── routes/api.ts             # REST + SSE endpoints
 │       └── services/
-│           ├── agent.ts          # LangGraph.js cascaded workflow + HITL gate
-│           ├── pii.ts            # DPDP Act deterministic PII redaction gateway
-│           ├── graphTool.ts      # 2-hop mule-ring network graph builder
-│           ├── ragService.ts     # ML/Qdrant hybrid RAG client + local fallback
-│           ├── llmService.ts     # Claude API (PII-masked only) + grounded synthesizer
-│           ├── mlClient.ts       # FastAPI client (<35ms budget) + parity fallback
-│           ├── strExporter.ts    # FIU-IND STR compliant dossier exporter
-│           ├── simulator.ts      # Live UPI attack simulator
-│           ├── store.ts          # Durable JSON store (Postgres interface)
-│           └── cache.ts          # TTL cache (Redis interface)
+│           ├── agent.ts              # LangGraph.js cascaded workflow + HITL gate
+│           ├── pii.ts                # DPDP Act PII redaction gateway
+│           ├── graphTool.ts          # 2-hop mule-ring graph builder
+│           ├── ragService.ts         # Hybrid RAG client + local fallback
+│           ├── llmService.ts         # Claude API (masked only) + grounded synthesizer
+│           ├── mlClient.ts           # FastAPI client + calibrated parity scorer
+│           ├── strExporter.ts        # FIU-IND STR dossier builder
+│           ├── simulator.ts          # Live UPI attack simulator
+│           ├── store.ts              # Durable JSON store (Postgres interface)
+│           └── cache.ts              # In-memory TTL cache (Redis interface)
 └── frontend/
+    ├── Dockerfile
+    ├── nginx.conf
+    ├── package.json
     └── src/
         ├── App.tsx
-        └── components/           # Header, PipelineBar, LiveAlertsPanel, MuleGraphView,
-                                  # ExplainPanel, AgentTracePanel, NudgePreview, PolicyChat,
-                                  # MetricsView, AuditStrModal
+        ├── api.ts
+        ├── types.ts
+        └── components/
+            ├── Header.tsx
+            ├── PipelineBar.tsx
+            ├── LiveAlertsPanel.tsx
+            ├── MuleGraphView.tsx
+            ├── ExplainPanel.tsx
+            ├── AgentTracePanel.tsx
+            ├── NudgePreview.tsx
+            ├── PolicyChat.tsx
+            ├── MetricsView.tsx
+            └── AuditStrModal.tsx
 ```
 
 ---
 
-## Quick Start (Local — Zero Docker Needed)
+## Quick Start
 
-Every service runs out-of-the-box with built-in local fallbacks.
+### Option A — Local Development (No Docker Required)
 
-### 1. Train & start the Python ML Microservice
+Every external integration (PostgreSQL, Redis, Qdrant, Claude API) has a built-in local fallback so you can run the entire app in under 2 minutes.
+
+**1. Train & start the Python ML Microservice**
 ```bash
 cd ml-service
-pip install -r requirements.txt   # Optional: installs XGBoost, LightGBM, SHAP, Qdrant, Evidently
-python scripts/evaluate.py        # Generates artifacts/metrics.json & model.joblib
+pip install -r requirements.txt   # Optional: adds XGBoost, LightGBM, SHAP, Qdrant, Evidently
+python scripts/evaluate.py        # Trains model & generates artifacts/metrics.json
 uvicorn app.main:app --port 8000
 ```
 
-### 2. Start the Node.js + TypeScript Backend
+**2. Start the Node.js + TypeScript Backend**
 ```bash
 cd backend
 npm install
 npm run dev                       # http://localhost:4000
 ```
 
-### 3. Start the React + TypeScript Frontend
+**3. Start the React + TypeScript Frontend**
 ```bash
 cd frontend
 npm install
 npm run dev                       # http://localhost:5173
 ```
 
----
+Open **`http://localhost:5173`** and click any attack scenario (`Mule Ring`, `Structuring`, `SIM Swap`, `Scam Call`, `Phishing QR`) or toggle **Auto-Stream**.
 
-## Quick Start (Full Docker Compose)
+### Option B — Full Stack with Docker Compose
 
 ```bash
 cp .env.example .env
-# Optional: add ANTHROPIC_API_KEY in .env for live Claude API reports
+# Optional: add ANTHROPIC_API_KEY in .env for live Claude API case narratives
 docker compose up --build
 ```
 
-- Frontend Dashboard: `http://localhost:5173`
-- Backend API: `http://localhost:4000`
-- FastAPI ML & RAG Docs: `http://localhost:8000/docs`
-- Qdrant Vector DB: `http://localhost:6333`
+| Service | URL |
+| :--- | :--- |
+| Frontend Dashboard | `http://localhost:5173` |
+| Backend API | `http://localhost:4000` |
+| FastAPI ML & RAG Docs | `http://localhost:8000/docs` |
+| Qdrant Vector DB | `http://localhost:6333` |
 
 ---
 
-## Regulatory Safeguards Built Into Code
+## API Reference
 
-- **Human-in-the-Loop Governance (`RBI/DOS/2024-25/118 Clause 4.3`)**: The LangGraph agent can apply only reversible interim holds; permanent freezes and STR filings require explicit officer sign-off.
-- **Zero-PII LLM Egress (`DPDP-2023/SEC-08`)**: Names, VPAs, phone numbers, account numbers, Aadhaar, and PAN are deterministically tokenized before any external LLM request or trace log.
-- **Tipping-Off Prohibition (`FIU-IND/PMLA/STR-UPI-2024 §4.4`)**: Customer-facing Hindi/English warning nudges never disclose internal risk scores or STR contemplation.
-- **Customer Zero-Liability Dispute Loop (`RBI/2020-21/74 Clause 6.3`)**: One-click scam report & abort logs timestamped disputes directly into the immutable audit trail.
+### Backend (`http://localhost:4000`)
+
+| Method | Endpoint | Description |
+| :--- | :--- | :--- |
+| `GET` | `/api/health` | Service health, ML microservice status, store/cache/LLM modes |
+| `GET` | `/api/stream` | Server-Sent Events (SSE) live stream of scored cases & updates |
+| `GET` | `/api/cases` | List recent investigation cases and simulator state |
+| `GET` | `/api/cases/:caseId` | Full case detail + linked audit trail |
+| `POST` | `/api/simulate/trigger` | Inject a UPI event (`normal`, `mule_ring`, `structuring`, `sim_swap`, `social_engineering`, `phishing_qr`) |
+| `POST` | `/api/simulate/toggle` | Start or pause continuous background traffic simulation |
+| `POST` | `/api/cases/:caseId/decision` | Human analyst sign-off (`APPROVE_FREEZE_STR` or `RELEASE_FALSE_POSITIVE`) |
+| `POST` | `/api/cases/:caseId/dispute` | Customer zero-liability dispute submission |
+| `GET` | `/api/cases/:caseId/str` | Generate and export FIU-IND STR compliant JSON dossier |
+| `POST` | `/api/policy/chat` | Hybrid RAG compliance Q&A with citations & faithfulness score |
+| `GET` | `/api/audit` | Append-only audit log of ML, agent, analyst, and customer events |
+| `GET` | `/api/metrics` | Benchmark report (`metrics.json`), live funnel stats & PSI drift report |
+
+### ML Microservice (`http://localhost:8000`)
+
+| Method | Endpoint | Description |
+| :--- | :--- | :--- |
+| `GET` | `/health` | Model engine, version, and RAG backend status |
+| `POST` | `/score` | Real-time fraud scoring, SHAP attributions, and counterfactuals |
+| `POST` | `/drift` | PSI / KS feature drift analysis against training baseline |
+| `POST` | `/rag/query` | Hybrid BM25 + TF-IDF RRF search with reranker |
+| `POST` | `/rag/verify` | Lexical faithfulness check for a generated claim against citations |
+| `GET` | `/metrics` | Returns `artifacts/metrics.json` |
 
 ---
 
-## Verification
+## Environment Variables (`.env.example`)
+
+| Variable | Default | Purpose |
+| :--- | :--- | :--- |
+| `PORT` | `4000` | Backend HTTP port |
+| `CORS_ORIGIN` | `http://localhost:5173` | Allowed frontend origin |
+| `ML_SERVICE_URL` | `http://localhost:8000` | FastAPI ML microservice URL |
+| `ML_TIMEOUT_MS` | `35` | Strict timeout before local parity scorer fallback |
+| `TIER_NUDGE_THRESHOLD` | `0.35` | Score cutoff for Tier-2 (30s bilingual nudge) |
+| `TIER_HOLD_THRESHOLD` | `0.72` | Score cutoff for Tier-3 (Hold + LangGraph escalation) |
+| `ANTHROPIC_API_KEY` | *(empty)* | Optional Claude API key (only masked PII is ever sent) |
+| `DATABASE_URL` | *(empty)* | Optional PostgreSQL DSN (Docker Compose) |
+| `REDIS_URL` | *(empty)* | Optional Redis URL (Docker Compose) |
+| `QDRANT_URL` | *(empty)* | Optional Qdrant URL (Docker Compose) |
+
+---
+
+## Regulatory & Privacy Safeguards
+
+| Circular / Act | Control Implemented in Code |
+| :--- | :--- |
+| **RBI/DOS/2024-25/118 (Clause 4.3)** | Automated systems apply only reversible interim holds; permanent freezes require explicit human officer sign-off in the HITL gate. |
+| **RBI/DOS/2024-25/118 (Clause 4.5)** | Retains immutable SHAP attributions, model versions, PSI drift checks, and timestamped analyst decisions. |
+| **NPCI/UPI/OC-189/2024-25** | 2-hop mule fan-in & pass-through ratio analysis, near-threshold structuring detection, and 3-tier graduated friction. |
+| **FIU-IND/PMLA/STR-UPI-2024** | Structured STR dossier export (7-working-day filing rule) and tipping-off safeguard (nudges never mention STR). |
+| **DPDP Act 2023 (Section 8)** | Tokenized PII redaction gateway ensures raw customer identifiers never leave the bank boundary to external LLM APIs. |
+| **RBI/2020-21/74 (Clause 6.3)** | One-click customer dispute flow aligned with the 3-working-day zero-liability window. |
+
+---
+
+## Verification & Build Checks
 
 ```bash
-# Python ML + RAG tests
+# Re-train & evaluate ML + RAG benchmark
+python ml-service/scripts/evaluate.py
+
+# Run Python ML microservice tests
 python -m pytest ml-service/tests/test_ml_service.py -v
 
-# Backend TypeScript build
+# Typecheck & build backend
 npm --prefix backend run build
 
-# Frontend TypeScript + Vite build
+# Typecheck & build frontend
 npm --prefix frontend run build
 ```
 
 ---
 
-> *Note: Synthetic PaySim-schema and UPI behavioral signals are used for demonstration and placement evaluation. No real customer PII is included.*
+## License & Disclaimer
+
+MIT License. This project uses **PaySim-schema and synthetic UPI behavioral signals** for research, demonstration, and placement evaluation. No real customer data or PII is stored or transmitted.
