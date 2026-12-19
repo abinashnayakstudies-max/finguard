@@ -3,11 +3,18 @@ import path from "path";
 
 dotenv.config({ path: path.resolve(__dirname, "../../.env") });
 
+function normalizeServiceUrl(raw: string): string {
+  const cleaned = raw.trim().replace(/\/$/, "");
+  if (cleaned.startsWith("http://") || cleaned.startsWith("https://")) return cleaned;
+  // Render private/internal hostnames have no dot; public hostnames use https
+  return cleaned.includes(".") ? `https://${cleaned}` : `http://${cleaned}`;
+}
+
 export const config = {
   port: Number(process.env.PORT ?? 4000),
   nodeEnv: process.env.NODE_ENV ?? "development",
   corsOrigin: process.env.CORS_ORIGIN ?? "http://localhost:5173",
-  mlServiceUrl: (process.env.ML_SERVICE_URL ?? "http://localhost:8000").replace(/\/$/, ""),
+  mlServiceUrl: normalizeServiceUrl(process.env.ML_SERVICE_URL ?? "http://localhost:8000"),
   mlTimeoutMs: Number(process.env.ML_TIMEOUT_MS ?? 350),
   tierNudgeThreshold: Number(process.env.TIER_NUDGE_THRESHOLD ?? 0.35),
   tierHoldThreshold: Number(process.env.TIER_HOLD_THRESHOLD ?? 0.72),

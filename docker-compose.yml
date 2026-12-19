@@ -58,12 +58,16 @@ services:
       PORT: 4000
       NODE_ENV: production
       CORS_ORIGIN: http://localhost:5173
+      AUTH_SECRET: ${AUTH_SECRET:-change-this-in-production}
       ML_SERVICE_URL: http://ml-service:8000
+      ML_TIMEOUT_MS: ${ML_TIMEOUT_MS:-250}
       DATABASE_URL: postgresql://finguard:finguard_dev_password@postgres:5432/finguard
       REDIS_URL: redis://redis:6379
       QDRANT_URL: http://qdrant:6333
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       ANTHROPIC_MODEL: ${ANTHROPIC_MODEL:-claude-sonnet-4-20250514}
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
+      MAIL_FROM: ${MAIL_FROM:-FinGuard <onboarding@resend.dev>}
     ports:
       - "4000:4000"
     depends_on:

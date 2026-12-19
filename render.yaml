@@ -1,0 +1,38 @@
+services:
+  - type: web
+    name: finguard-ml-service
+    runtime: python
+    rootDir: ml-service
+    plan: free
+    buildCommand: pip install -r requirements-deploy.txt && python scripts/evaluate.py
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+
+  - type: web
+    name: finguard-backend
+    runtime: node
+    rootDir: backend
+    plan: free
+    buildCommand: npm ci && npm run build
+    startCommand: node dist/index.js
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: AUTH_SECRET
+        generateValue: true
+      - key: ML_TIMEOUT_MS
+        value: "1500"
+      - key: ML_SERVICE_URL
+        fromService:
+          type: web
+          name: finguard-ml-service
+          property: host
+      - key: CORS_ORIGIN
+        sync: false
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      - key: RESEND_API_KEY
+        sync: false
+      - key: MAIL_FROM
+        value: FinGuard <onboarding@resend.dev>

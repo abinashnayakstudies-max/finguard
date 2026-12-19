@@ -441,7 +441,7 @@ apiRouter.post("/policy/chat", async (req: Request, res: Response) => {
 });
 
 apiRouter.get("/metrics", async (_req: Request, res: Response) => {
-  // Read real evaluation JSON produced by ml-service/scripts/evaluate.py
+  // Read real evaluation JSON locally, or fetch from ml-service when deployed in separate containers
   let evalMetrics: Record<string, unknown> | null = null;
   const metricsPath = path.resolve(__dirname, "../../../ml-service/artifacts/metrics.json");
   if (fs.existsSync(metricsPath)) {
@@ -449,6 +449,20 @@ apiRouter.get("/metrics", async (_req: Request, res: Response) => {
       evalMetrics = JSON.parse(fs.readFileSync(metricsPath, "utf-8")) as Record<string, unknown>;
     } catch {
       evalMetrics = null;
+    }
+  }
+  if (!evalMetrics) {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 1500);
+    try {
+      const resp = await fetch(`${config.mlServiceUrl}/metrics`, { signal: controller.signal });
+      if (resp.ok) {
+        evalMetrics = (await resp.json()) as Record<string, unknown>;
+      }
+    } catch {
+      evalMetrics = null;
+    } finally {
+      clearTimeout(timeout);
     }
   }
 
