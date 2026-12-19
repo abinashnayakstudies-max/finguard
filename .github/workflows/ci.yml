@@ -1,0 +1,71 @@
+name: FinGuard CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  ml-service:
+    name: ML, SHAP, Drift & RAG Tests
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ml-service
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install core ML dependencies
+        run: |
+          pip install --upgrade pip
+          pip install numpy pandas scikit-learn fastapi uvicorn pydantic joblib pytest httpx
+      - name: Train & evaluate model
+        run: python scripts/evaluate.py
+      - name: Run ML & RAG unit tests
+        run: |
+          python -c "
+          import sys
+          sys.path.insert(0, '.')
+          import tests.test_ml_service as t
+          for name in sorted(dir(t)):
+              if name.startswith('test_'):
+                  getattr(t, name)()
+                  print('PASS:', name)
+          "
+
+  backend:
+    name: Backend Build & Tests
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run build
+      - run: npm test
+
+  frontend:
+    name: Frontend Typecheck & Build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm run build
