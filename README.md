@@ -266,6 +266,7 @@ docker compose up --build
 | `GET` | `/api/cases` | List recent investigation cases and simulator state |
 | `GET` | `/api/cases/:caseId` | Full case detail + linked audit trail |
 | `POST` | `/api/simulate/trigger` | Inject a UPI event (`normal`, `mule_ring`, `structuring`, `sim_swap`, `social_engineering`, `phishing_qr`) |
+| `POST` | `/api/check` | Score & investigate a custom user-entered UPI payment through the live pipeline |
 | `POST` | `/api/simulate/toggle` | Start or pause continuous background traffic simulation |
 | `POST` | `/api/cases/:caseId/decision` | Human analyst sign-off (`APPROVE_FREEZE_STR` or `RELEASE_FALSE_POSITIVE`) |
 | `POST` | `/api/cases/:caseId/dispute` | Customer zero-liability dispute submission |

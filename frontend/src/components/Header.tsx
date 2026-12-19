@@ -1,4 +1,4 @@
-import { Activity, BookOpen, BarChart3, ShieldCheck, FileDown } from "lucide-react";
+import { Activity, BookOpen, BarChart3, ShieldCheck, FileDown, ScanSearch } from "lucide-react";
 
 export type MainTab = "workbench" | "policy" | "metrics";
 
@@ -9,6 +9,7 @@ interface Props {
   llmMode: string;
   awaitingCount: number;
   onOpenAudit: () => void;
+  onOpenCheckPayment: () => void;
 }
 
 export function Header({
@@ -18,6 +19,7 @@ export function Header({
   llmMode,
   awaitingCount,
   onOpenAudit,
+  onOpenCheckPayment,
 }: Props) {
   const navBtn = (tab: MainTab, label: string, Icon: typeof Activity) => {
     const active = activeTab === tab;
@@ -80,6 +82,14 @@ export function Header({
               {llmMode === "claude_api" ? "Claude API" : "Grounded Synth"}
             </span>
           </div>
+
+          <button
+            onClick={onOpenCheckPayment}
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-teal-400 hover:bg-teal-300 text-[#06101b] transition cursor-pointer shadow-sm shadow-teal-500/20"
+          >
+            <ScanSearch className="w-3.5 h-3.5" />
+            <span>Check Payment</span>
+          </button>
 
           <button
             onClick={onOpenAudit}

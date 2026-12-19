@@ -262,13 +262,60 @@ describe("HTTP REST & SSE API Integration Tests", () => {
     }).then((r) => r.json());
     assert.ok(chat.answer.includes("7 working days"));
 
+    // 12. Custom payment check endpoint (safe, risky, and validation error)
+    const safeCheck = await fetch(`${baseUrl}/api/check`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        amount: 350,
+        senderAvgAmount30d: 1500,
+        payeeName: "Chai Corner",
+        payeeVpa: "chaicorner@icici",
+        hourOfDay: 14,
+        isNewPayee: false,
+      }),
+    });
+    assert.equal(safeCheck.status, 201);
+    const safeData = await safeCheck.json();
+    assert.equal(safeData.caseItem.score.tier, "ALLOW");
+
+    const riskyCheck = await fetch(`${baseUrl}/api/check`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        amount: 35000,
+        senderAvgAmount30d: 1200,
+        payeeName: "Urgent KYC Desk",
+        payeeVpa: "kycdesk99@ybl",
+        hourOfDay: 2,
+        isNewPayee: true,
+        isCollectRequest: true,
+        screenShareActive: true,
+        simSwapRecent: true,
+        payeeFanIn1h: 18,
+        payeePassThroughRatio: 0.92,
+        deviceAccountCount: 4,
+      }),
+    });
+    assert.equal(riskyCheck.status, 201);
+    const riskyData = await riskyCheck.json();
+    assert.equal(riskyData.caseItem.score.tier, "HOLD");
+    assert.equal(riskyData.caseItem.agentTrace.length, 5);
+
+    const invalidCheck = await fetch(`${baseUrl}/api/check`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ amount: -100 }),
+    });
+    assert.equal(invalidCheck.status, 400);
+
     const metrics = await fetch(`${baseUrl}/api/metrics`).then((r) => r.json());
-    assert.equal(metrics.liveSession.totalScored, 6);
+    assert.equal(metrics.liveSession.totalScored, 8);
     assert.equal(metrics.liveSession.approvedFreezeCount, 1);
     assert.equal(metrics.liveSession.releasedFalsePositiveCount, 1);
 
     const audit = await fetch(`${baseUrl}/api/audit`).then((r) => r.json());
-    assert.ok(audit.logs.length >= 9);
+    assert.ok(audit.logs.length >= 11);
 
     // Clean test artifacts from local store
     store.clear();

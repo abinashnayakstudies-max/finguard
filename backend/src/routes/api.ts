@@ -11,7 +11,7 @@ import { buildFiuIndStrPayload } from "../services/strExporter";
 import { queryPolicyRag } from "../services/ragService";
 import { generatePolicyChatAnswer } from "../services/llmService";
 import { config } from "../config";
-import { InvestigationCase, ScenarioType } from "../types";
+import { InvestigationCase, ScenarioType, UpiEvent } from "../types";
 
 export const apiRouter = Router();
 
@@ -29,8 +29,7 @@ function broadcast(event: string, payload: unknown) {
   }
 }
 
-export async function processAndBroadcastScenario(scenario?: ScenarioType): Promise<InvestigationCase> {
-  const event = generateUpiEvent(scenario);
+export async function processAndBroadcastEvent(event: UpiEvent): Promise<InvestigationCase> {
   // Track velocity window in Redis/TTL cache
   const recentCount = cache.incrementWindow(`vel:${event.senderVpa}`, 600_000);
   if (recentCount > event.txVelocity10m) {
@@ -64,6 +63,10 @@ export async function processAndBroadcastScenario(scenario?: ScenarioType): Prom
 
   broadcast("case", investigation);
   return investigation;
+}
+
+export async function processAndBroadcastScenario(scenario?: ScenarioType): Promise<InvestigationCase> {
+  return processAndBroadcastEvent(generateUpiEvent(scenario));
 }
 
 let simulatorTimer: NodeJS.Timeout | null = null;
@@ -118,6 +121,83 @@ apiRouter.post("/simulate/trigger", async (req: Request, res: Response) => {
   const parsed = SimulateSchema.safeParse(req.body ?? {});
   if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
   const created = await processAndBroadcastScenario(parsed.data.scenario);
+  return res.status(201).json({ caseItem: created });
+});
+
+const CustomCheckSchema = z.object({
+  amount: z.number().positive().max(10_000_000),
+  senderAvgAmount30d: z.number().positive().max(5_000_000).default(1500),
+  senderVpa: z.string().min(3).max(80).default("you@okhdfcbank"),
+  payeeName: z.string().min(1).max(80).default("Custom Payee"),
+  payeeVpa: z.string().min(3).max(80).default("merchant@ybl"),
+  hourOfDay: z.number().int().min(0).max(23).default(new Date().getHours()),
+  isNewPayee: z.boolean().default(true),
+  isCollectRequest: z.boolean().default(false),
+  screenShareActive: z.boolean().default(false),
+  simSwapRecent: z.boolean().default(false),
+  payeeFanIn1h: z.number().int().min(1).max(100).default(2),
+  payeePassThroughRatio: z.number().min(0).max(1).default(0.2),
+  deviceAccountCount: z.number().int().min(1).max(20).default(1),
+  narration: z.string().max(160).default("Custom UPI payment check"),
+});
+
+apiRouter.post("/check", async (req: Request, res: Response) => {
+  const parsed = CustomCheckSchema.safeParse(req.body ?? {});
+  if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
+
+  const d = parsed.data;
+  const nearStructuring = [10_000, 25_000, 50_000].some((t) => d.amount >= t * 0.9 && d.amount < t) ? 1 : 0;
+  const inferredScenario: ScenarioType =
+    d.payeeFanIn1h >= 10 || d.payeePassThroughRatio >= 0.78
+      ? "mule_ring"
+      : d.simSwapRecent
+      ? "sim_swap"
+      : d.screenShareActive || d.isCollectRequest
+      ? "social_engineering"
+      : nearStructuring
+      ? "structuring"
+      : "normal";
+
+  const event: UpiEvent = {
+    txId: `CHK${Date.now().toString().slice(-6)}${Math.floor(Math.random() * 900 + 100)}`,
+    timestamp: new Date().toISOString(),
+    scenario: inferredScenario,
+    senderName: "Demo User",
+    senderVpa: d.senderVpa,
+    senderPhone: "+91 9876500001",
+    senderAccount: "50100999888777",
+    senderAadhaar: "4444 5555 6666",
+    senderPan: "ABCDE9999Z",
+    payeeName: d.payeeName,
+    payeeVpa: d.payeeVpa,
+    payeeBank: "UPI PSP",
+    amount: d.amount,
+    senderAvgAmount30d: d.senderAvgAmount30d,
+    oldBalanceOrig: Math.max(d.amount + 500, d.simSwapRecent ? d.amount * 1.05 : d.amount * 4),
+    hourOfDay: d.hourOfDay,
+    txVelocity10m: inferredScenario === "normal" ? 1 : 4,
+    txVelocity1h: inferredScenario === "normal" ? 2 : 7,
+    isNewPayee: d.isNewPayee,
+    payeeFanIn1h: d.payeeFanIn1h,
+    payeePassThroughRatio: d.payeePassThroughRatio,
+    deviceId: d.deviceAccountCount >= 3 ? "dev-SHARED99" : "dev-USER01",
+    deviceAccountCount: d.deviceAccountCount,
+    simSwapHoursAgo: d.simSwapRecent ? 6 : 500,
+    screenShareActive: d.screenShareActive,
+    isCollectRequest: d.isCollectRequest,
+    nearThresholdStructuring: nearStructuring,
+    payeeRiskPrior:
+      inferredScenario === "mule_ring"
+        ? 0.78
+        : inferredScenario === "normal"
+        ? 0.06
+        : 0.48,
+    geoVelocityKmh: d.simSwapRecent ? 920 : 18,
+    city: "Custom Input",
+    narration: d.narration,
+  };
+
+  const created = await processAndBroadcastEvent(event);
   return res.status(201).json({ caseItem: created });
 });
 

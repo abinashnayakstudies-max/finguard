@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { FileDown, Network, Scale, ShieldAlert, Languages } from "lucide-react";
 import {
+  checkCustomPayment,
+  CustomPaymentInput,
   fetchAudit,
   fetchCases,
   fetchHealth,
@@ -22,6 +24,7 @@ import { NudgePreview } from "./components/NudgePreview";
 import { PolicyChat } from "./components/PolicyChat";
 import { MetricsView } from "./components/MetricsView";
 import { AuditStrModal } from "./components/AuditStrModal";
+import { CustomPaymentModal } from "./components/CustomPaymentModal";
 
 type DetailTab = "explain" | "graph" | "agent" | "nudge";
 
@@ -35,6 +38,8 @@ export function App() {
   const [busyScenario, setBusyScenario] = useState<string | null>(null);
   const [mlOnline, setMlOnline] = useState(false);
   const [llmMode, setLlmMode] = useState("grounded_local_synthesizer");
+
+  const [checkModalOpen, setCheckModalOpen] = useState(false);
 
   const [modal, setModal] = useState<{
     mode: "str" | "audit";
@@ -95,6 +100,21 @@ export function App() {
     }
   };
 
+  const handleCustomCheck = async (payload: CustomPaymentInput) => {
+    const created = await checkCustomPayment(payload);
+    setCases((prev) => [created, ...prev.filter((c) => c.caseId !== created.caseId)].slice(0, 80));
+    setSelectedId(created.caseId);
+    setActiveTab("workbench");
+    setDetailTab(
+      created.score.tier === "HOLD"
+        ? "agent"
+        : created.score.tier === "NUDGE"
+        ? "nudge"
+        : "explain"
+    );
+    setCheckModalOpen(false);
+  };
+
   const handleToggleSim = async () => {
     const running = await toggleSimulator();
     setSimulatorRunning(running);
@@ -144,6 +164,7 @@ export function App() {
         llmMode={llmMode}
         awaitingCount={awaitingCount}
         onOpenAudit={openAudit}
+        onOpenCheckPayment={() => setCheckModalOpen(true)}
       />
 
       <main className="flex-1 max-w-[1440px] w-full mx-auto px-4 sm:px-6 py-5 space-y-5">
@@ -274,6 +295,13 @@ export function App() {
         <span>FinGuard · Explainable, human-in-the-loop UPI fraud detection &amp; compliance</span>
         <span>Data: PaySim-schema + synthetic UPI behavioral signals · Human-in-the-loop by design</span>
       </footer>
+
+      {checkModalOpen && (
+        <CustomPaymentModal
+          onClose={() => setCheckModalOpen(false)}
+          onSubmit={handleCustomCheck}
+        />
+      )}
 
       {modal && (
         <AuditStrModal

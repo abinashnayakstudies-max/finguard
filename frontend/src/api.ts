@@ -17,6 +17,34 @@ export async function fetchCases(): Promise<{ cases: InvestigationCase[]; simula
   return res.json();
 }
 
+export interface CustomPaymentInput {
+  amount: number;
+  senderAvgAmount30d: number;
+  senderVpa?: string;
+  payeeName: string;
+  payeeVpa: string;
+  hourOfDay: number;
+  isNewPayee: boolean;
+  isCollectRequest: boolean;
+  screenShareActive: boolean;
+  simSwapRecent: boolean;
+  payeeFanIn1h: number;
+  payeePassThroughRatio: number;
+  deviceAccountCount: number;
+  narration?: string;
+}
+
+export async function checkCustomPayment(payload: CustomPaymentInput): Promise<InvestigationCase> {
+  const res = await fetch(url("/api/check"), {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) throw new Error("Failed to score custom payment");
+  const data = await res.json();
+  return data.caseItem as InvestigationCase;
+}
+
 export async function triggerSimulation(scenario?: ScenarioType): Promise<InvestigationCase> {
   const res = await fetch(url("/api/simulate/trigger"), {
     method: "POST",
