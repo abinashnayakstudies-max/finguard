@@ -91,10 +91,14 @@ export function NudgePreview({ caseItem, onDispute }: Props) {
             </button>
 
             <button
-              disabled={countdown > 0}
+              disabled={countdown > 0 || caseItem.status === "DISPUTED_BY_USER"}
               className="w-full py-2 rounded-xl bg-slate-800 border border-slate-600 text-slate-300 text-xs font-medium disabled:opacity-40 cursor-not-allowed"
             >
-              {countdown > 0
+              {caseItem.status === "DISPUTED_BY_USER"
+                ? lang === "en"
+                  ? "Payment Cancelled"
+                  : "भुगतान रद्द कर दिया गया"
+                : countdown > 0
                 ? lang === "en"
                   ? `Wait ${countdown}s before proceeding`
                   : `आगे बढ़ने से पहले ${countdown}s रुकें`
