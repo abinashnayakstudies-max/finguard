@@ -25,6 +25,7 @@ import { PolicyChat } from "./components/PolicyChat";
 import { MetricsView } from "./components/MetricsView";
 import { AuditStrModal } from "./components/AuditStrModal";
 import { CustomPaymentModal } from "./components/CustomPaymentModal";
+import { DocsView } from "./components/DocsView";
 
 type DetailTab = "explain" | "graph" | "agent" | "nudge";
 
@@ -289,6 +290,13 @@ export function App() {
 
         {activeTab === "policy" && <PolicyChat />}
         {activeTab === "metrics" && <MetricsView />}
+        {activeTab === "docs" && (
+          <DocsView
+            onNavigate={setActiveTab}
+            onOpenCheckPayment={() => setCheckModalOpen(true)}
+            onOpenAudit={openAudit}
+          />
+        )}
       </main>
 
       <footer className="border-t border-[#15243b] py-3 px-6 text-[11px] text-slate-500 max-w-[1440px] w-full mx-auto flex flex-wrap items-center justify-between gap-2">

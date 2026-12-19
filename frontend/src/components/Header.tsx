@@ -1,6 +1,6 @@
-import { Activity, BookOpen, BarChart3, ShieldCheck, FileDown, ScanSearch } from "lucide-react";
+import { Activity, BookOpen, BarChart3, ShieldCheck, FileDown, ScanSearch, FileText } from "lucide-react";
 
-export type MainTab = "workbench" | "policy" | "metrics";
+export type MainTab = "workbench" | "policy" | "metrics" | "docs";
 
 interface Props {
   activeTab: MainTab;
@@ -63,10 +63,11 @@ export function Header({
           </div>
         </div>
 
-        <nav className="flex items-center gap-1.5">
+        <nav className="flex items-center gap-1.5 flex-wrap">
           {navBtn("workbench", "Workbench", Activity)}
           {navBtn("policy", "Policy RAG", BookOpen)}
           {navBtn("metrics", "Metrics & Drift", BarChart3)}
+          {navBtn("docs", "Docs", FileText)}
         </nav>
 
         <div className="flex items-center gap-2.5">
