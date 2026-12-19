@@ -19,6 +19,35 @@
 
 ---
 
+## How a Single Payment Flows Through FinGuard (30-Second Summary)
+
+When someone sends a UPI payment (for example, **₹31,800 to a new payee at 2:00 AM**):
+
+1. **Instant ML Risk Check (<35 ms):** FinGuard extracts 16 signals (amount vs. 30-day average, velocity, beneficiary fan-in, pass-through ratio, SIM-swap recency, screen-share overlay, structuring) and outputs a **fraud probability** plus **SHAP reasons**.
+2. **3-Tier Decision:**
+   - **Low risk (`< 0.35`) → `ALLOW`:** Settles immediately with zero friction or AI cost.
+   - **Medium risk (`0.35 – 0.72`) → `30s NUDGE`:** Shows a Hindi/English warning prompt with a 30-second cooling-off timer and a one-click scam-dispute button.
+   - **High risk (`≥ 0.72`) → `INTERIM HOLD`:** Pauses settlement temporarily and escalates only this top ~3% to the investigation agent.
+3. **PII-Masked AI Investigation (Hold only):** Before any LLM sees the event, FinGuard masks names, VPAs, phone numbers, account numbers, Aadhaar, and PAN. It then builds a **2-hop mule-ring graph**, retrieves matching **RBI / NPCI / FIU-IND clauses**, and drafts a cited case report.
+4. **Human Sign-Off & Reporting:** FinGuard **never permanently freezes an account on its own**. An analyst reviews the evidence and clicks either **Approve Debit Freeze + Queue STR** (exporting a ready-to-file FIU-IND STR dossier) or **Release as False Positive** (logged for drift monitoring).
+
+---
+
+## How to Use FinGuard (Live Demo Walkthrough)
+
+1. **Open the Dashboard:** Visit `http://127.0.0.1:5173` (or `http://localhost:5173` with Docker).
+2. **Simulate Payments:** In the left panel (**Live UPI Attack Simulator**), click **`Normal`**, **`Mule Ring`**, **`Structuring`**, **`SIM Swap`**, **`Scam Call`**, or **`Phish QR`** — or toggle **`Auto-Stream`** for continuous live traffic.
+3. **Inspect Any Alert:**
+   - **`SHAP & Counterfactuals`:** See which features pushed the risk up and what change would lower the score.
+   - **`2-Hop Mule Graph`:** Click nodes to inspect inbound senders, shared devices, and cash-out hops; toggle **PII-Masked / Raw VPAs**.
+   - **`Agent Trace & HITL`:** Review the masked-vs-raw PII diff, the 5-step LangGraph trace, then approve a **Debit Freeze + STR** or **Release as False Positive**.
+   - **`Hindi / English Nudge`:** Preview the customer warning screen, switch languages with **`हिन्दी में देखें`**, and test the **Cancel & Report Scam** dispute button.
+4. **Export Compliance Records:** Click **`Export FIU-IND STR`** on a case or **`Audit Log`** in the top bar to view and download JSON compliance reports.
+5. **Ask Policy Questions:** Open **`Policy RAG`** in the top nav to query RBI, NPCI, FIU-IND, and DPDP Act rules with cited clauses and faithfulness scores.
+6. **Track Performance & Drift:** Open **`Metrics & Drift`** to inspect PR-AUC, Recall @ 80% Precision, latency, false-positive reduction, live session funnel counts, and PSI drift bars.
+
+---
+
 ## Why FinGuard?
 
 UPI transactions settle in **under 2 seconds**, leaving fraud teams milliseconds to act before funds vanish through layered mule accounts.
