@@ -10,10 +10,10 @@ interface MaskRule {
 const RULES: MaskRule[] = [
   { category: "AADHAAR", regex: /\b\d{4}[\s-]?\d{4}[\s-]?\d{4}\b/g, prefix: "AADHAAR" },
   { category: "PAN", regex: /\b[A-Z]{5}\d{4}[A-Z]\b/g, prefix: "PAN" },
+  { category: "EMAIL", regex: /\b[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}\b/g, prefix: "EMAIL" },
   { category: "UPI_VPA", regex: /\b[a-zA-Z0-9._-]{2,64}@[a-zA-Z]{2,32}\b/g, prefix: "VPA" },
   { category: "PHONE", regex: /(?:\+91[\s-]?)?\b[6-9]\d{9}\b/g, prefix: "PHONE" },
   { category: "ACCOUNT", regex: /\b\d{9,18}\b/g, prefix: "ACCT" },
-  { category: "EMAIL", regex: /\b[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}\b/g, prefix: "EMAIL" },
 ];
 
 /**

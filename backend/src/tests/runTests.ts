@@ -1,0 +1,280 @@
+import { describe, it, after } from "node:test";
+import assert from "node:assert/strict";
+import express from "express";
+import type { Server } from "node:http";
+
+import { redactPii } from "../services/pii";
+import { buildTwoHopMuleGraph } from "../services/graphTool";
+import { generateUpiEvent } from "../services/simulator";
+import { scoreTransaction } from "../services/mlClient";
+import { runCascadedInvestigation } from "../services/agent";
+import { buildBilingualNudge } from "../services/llmService";
+import { buildFiuIndStrPayload } from "../services/strExporter";
+import { queryPolicyRag, verifyFaithfulness } from "../services/ragService";
+import { apiRouter } from "../routes/api";
+import { store } from "../services/store";
+
+describe("PII Redaction Gateway (DPDP Act 2023)", () => {
+  it("masks name, VPA, email, phone, account, Aadhaar, and PAN with zero leakage", () => {
+    const raw =
+      "Sender: Aarav Sharma (aarav.sharma@okhdfcbank), email: aarav@example.com, phone: +91 9876543210, Acct: 50100123456789, Aadhaar: 4321 8765 1234, PAN: ABCDE1234F, repeat: aarav.sharma@okhdfcbank";
+    const res = redactPii(raw, ["Aarav Sharma"]);
+
+    assert.ok(!res.maskedText.includes("Aarav Sharma"), "name leaked");
+    assert.ok(!res.maskedText.includes("aarav.sharma@okhdfcbank"), "VPA leaked");
+    assert.ok(!res.maskedText.includes("aarav@example.com"), "email leaked");
+    assert.ok(!res.maskedText.includes("9876543210"), "phone leaked");
+    assert.ok(!res.maskedText.includes("50100123456789"), "account leaked");
+    assert.ok(!res.maskedText.includes("4321 8765 1234"), "Aadhaar leaked");
+    assert.ok(!res.maskedText.includes("ABCDE1234F"), "PAN leaked");
+
+    // Deterministic token reuse for repeated VPA
+    assert.equal(res.maskedText.split("[VPA_01]").length - 1, 2);
+    assert.ok(res.maskedText.includes("[EMAIL_01]"));
+    assert.ok(res.maskedText.includes("[PHONE_01]"));
+    assert.ok(res.maskedText.includes("[ACCT_01]"));
+    assert.ok(res.maskedText.includes("[AADHAAR_01]"));
+    assert.ok(res.maskedText.includes("[PAN_01]"));
+    assert.ok(res.maskedText.includes("[NAME_01]"));
+    assert.equal(res.tokenCount, 7);
+  });
+
+  it("handles text with no PII cleanly", () => {
+    const res = redactPii("No personal identifiers here at all.", []);
+    assert.equal(res.tokenCount, 0);
+    assert.equal(res.categoriesMasked.length, 0);
+    assert.equal(res.maskedText, "No personal identifiers here at all.");
+  });
+});
+
+describe("2-Hop Mule Network Graph Tool", () => {
+  it("flags mule_ring topology with hop-2 layering and masked root VPA", () => {
+    const mule = generateUpiEvent("mule_ring");
+    const graph = buildTwoHopMuleGraph(mule, []);
+
+    assert.equal(graph.ringDetected, true);
+    assert.ok(graph.nodes.some((n) => n.hop === 0 && n.role === "mule_hub"));
+    assert.ok(graph.nodes.some((n) => n.hop === 2 && n.role === "cashout"));
+    assert.ok(graph.nodes.some((n) => n.role === "device"));
+    assert.ok(!graph.maskedRootVpa.includes(mule.payeeVpa.split("@")[0]));
+  });
+
+  it("keeps normal payment graph clean", () => {
+    const normal = generateUpiEvent("normal");
+    const graph = buildTwoHopMuleGraph(normal, []);
+
+    assert.equal(graph.ringDetected, false);
+    assert.ok(graph.nodes.length >= 2);
+  });
+});
+
+describe("Cascaded ML-to-Agent Workflow & Safeguards", () => {
+  it("escalates mule_ring HOLD cases through all 5 LangGraph steps and pauses at HITL gate", async () => {
+    const event = generateUpiEvent("mule_ring");
+    const score = await scoreTransaction(event);
+    assert.equal(score.tier, "HOLD");
+
+    const inv = await runCascadedInvestigation(event, score, []);
+    assert.equal(inv.status, "AWAITING_APPROVAL");
+    assert.equal(inv.humanApproval?.required, true);
+    assert.equal(inv.humanApproval?.decision, undefined);
+    assert.equal(inv.agentTrace.length, 5);
+    assert.equal(inv.agentTrace[4].status, "waiting_human");
+    assert.ok((inv.piiRedaction?.tokenCount ?? 0) >= 6);
+    assert.ok(inv.citations.length >= 2);
+    assert.ok(inv.faithfulnessScore > 0.3);
+
+    // Verify tipping-off safeguard: customer nudges must NEVER mention STR or Suspicious Transaction Report
+    const nudge = buildBilingualNudge(event, score);
+    const combined = `${nudge.englishTitle} ${nudge.englishBody} ${nudge.hindiTitle} ${nudge.hindiBody}`.toLowerCase();
+    assert.ok(!combined.includes("str "), "tipping-off violation: STR mentioned");
+    assert.ok(!combined.includes("suspicious transaction report"), "tipping-off violation");
+  });
+
+  it("keeps normal ALLOW transactions off the LLM escalation path", async () => {
+    const event = generateUpiEvent("normal");
+    const score = await scoreTransaction(event);
+    assert.equal(score.tier, "ALLOW");
+
+    const inv = await runCascadedInvestigation(event, score, []);
+    assert.equal(inv.status, "AUTO_ALLOWED");
+    assert.equal(inv.humanApproval?.required, false);
+    assert.equal(inv.agentTrace.length, 1);
+    assert.equal(inv.piiRedaction, undefined);
+    assert.equal(inv.agentLatencyMs, 0);
+  });
+
+  it("builds valid FIU-IND STR export payload without raw PII", async () => {
+    const event = generateUpiEvent("sim_swap");
+    const score = await scoreTransaction(event);
+    const inv = await runCascadedInvestigation(event, score, []);
+    const str = buildFiuIndStrPayload(inv, []);
+
+    assert.equal(str.reportHeader.reportType, "FIU-IND-STR-UPI");
+    assert.equal(str.humanGovernance.decision, "PENDING");
+    const strJson = JSON.stringify(str);
+    assert.ok(!strJson.includes(event.senderAadhaar), "raw Aadhaar leaked in STR export");
+    assert.ok(!strJson.includes(event.senderPan), "raw PAN leaked in STR export");
+    assert.ok(!strJson.includes(event.senderPhone), "raw phone leaked in STR export");
+  });
+});
+
+describe("Hybrid Policy RAG & Faithfulness", () => {
+  it("retrieves RBI human-approval clause and distinguishes grounded vs ungrounded claims", async () => {
+    const res = await queryPolicyRag("permanent account freeze without human review RBI", 3);
+    assert.equal(res.results.length, 3);
+    assert.ok(res.results.some((r) => r.circularId.includes("2024-25/118")));
+
+    const high = verifyFaithfulness(
+      "No automated model or AI agent may unilaterally freeze an account without human review",
+      res.results
+    );
+    const low = verifyFaithfulness("purple elephant rocket quantum espresso pasta", res.results);
+    assert.ok(high > low);
+  });
+});
+
+describe("HTTP REST & SSE API Integration Tests", () => {
+  const app = express();
+  app.use(express.json());
+  app.use("/api", apiRouter);
+  let server: Server;
+  let baseUrl = "";
+
+  it("starts ephemeral server and exercises all endpoints end-to-end", async () => {
+    store.clear();
+    await new Promise<void>((resolve) => {
+      server = app.listen(0, "127.0.0.1", () => {
+        const addr = server.address();
+        if (addr && typeof addr === "object") {
+          baseUrl = `http://127.0.0.1:${addr.port}`;
+        }
+        resolve();
+      });
+    });
+
+    // 1. Health
+    const health = await fetch(`${baseUrl}/api/health`).then((r) => r.json());
+    assert.equal(health.status, "ok");
+
+    // 2. Trigger all 6 scenarios
+    const scenarios = ["normal", "mule_ring", "structuring", "sim_swap", "social_engineering", "phishing_qr"];
+    const createdIds: Record<string, string> = {};
+    for (const sc of scenarios) {
+      const resp = await fetch(`${baseUrl}/api/simulate/trigger`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ scenario: sc }),
+      });
+      assert.equal(resp.status, 201, `scenario ${sc} failed`);
+      const body = await resp.json();
+      createdIds[sc] = body.caseItem.caseId;
+    }
+
+    // 3. Invalid scenario -> 400
+    const badSim = await fetch(`${baseUrl}/api/simulate/trigger`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ scenario: "not_a_real_scenario" }),
+    });
+    assert.equal(badSim.status, 400);
+
+    // 4. Unknown case -> 404
+    const notFound = await fetch(`${baseUrl}/api/cases/CASE-DOES-NOT-EXIST`);
+    assert.equal(notFound.status, 404);
+
+    // 5. Analyst decision: approve freeze + STR on mule_ring
+    const muleId = createdIds["mule_ring"];
+    const decideResp = await fetch(`${baseUrl}/api/cases/${muleId}/decision`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        decision: "APPROVE_FREEZE_STR",
+        approvedBy: "Test Compliance Officer",
+        notes: "Verified 2-hop mule hub",
+      }),
+    });
+    assert.equal(decideResp.status, 200);
+    const decided = await decideResp.json();
+    assert.equal(decided.caseItem.status, "APPROVED_FREEZE_STR");
+    assert.equal(decided.caseItem.humanApproval.approvedBy, "Test Compliance Officer");
+
+    // 6. Analyst decision: release false positive on structuring
+    const structId = createdIds["structuring"];
+    const releaseResp = await fetch(`${baseUrl}/api/cases/${structId}/decision`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        decision: "RELEASE_FALSE_POSITIVE",
+        approvedBy: "Test Analyst",
+        notes: "Legitimate invoice split",
+      }),
+    });
+    assert.equal(releaseResp.status, 200);
+    const released = await releaseResp.json();
+    assert.equal(released.caseItem.status, "RELEASED_FALSE_POSITIVE");
+
+    // 7. Customer dispute loop
+    const scamId = createdIds["social_engineering"];
+    const disputeResp = await fetch(`${baseUrl}/api/cases/${scamId}/dispute`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ reason: "Unauthorized collect request scam" }),
+    });
+    assert.equal(disputeResp.status, 200);
+    const disputed = await disputeResp.json();
+    assert.equal(disputed.caseItem.status, "DISPUTED_BY_USER");
+
+    // 8. Export STR & verify audit trail captured decisions
+    const strResp = await fetch(`${baseUrl}/api/cases/${muleId}/str`).then((r) => r.json());
+    assert.equal(strResp.humanGovernance.decision, "APPROVE_FREEZE_STR");
+    assert.ok(strResp.auditTrail.length >= 2);
+
+    // 9. Simulator toggle on/off
+    const togOn = await fetch(`${baseUrl}/api/simulate/toggle`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ running: true }),
+    }).then((r) => r.json());
+    assert.equal(togOn.simulatorRunning, true);
+
+    const togOff = await fetch(`${baseUrl}/api/simulate/toggle`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ running: false }),
+    }).then((r) => r.json());
+    assert.equal(togOff.simulatorRunning, false);
+
+    // 10. SSE stream connects and emits connected event
+    const sseAbort = new AbortController();
+    const sseResp = await fetch(`${baseUrl}/api/stream`, { signal: sseAbort.signal });
+    const reader = sseResp.body!.getReader();
+    const chunk = await reader.read();
+    const decoded = new TextDecoder().decode(chunk.value);
+    assert.ok(decoded.includes("event: connected"), `unexpected SSE payload: ${decoded}`);
+    sseAbort.abort();
+
+    // 11. Policy chat & Metrics & Audit
+    const chat = await fetch(`${baseUrl}/api/policy/chat`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ question: "How many working days for FIU-IND STR?" }),
+    }).then((r) => r.json());
+    assert.ok(chat.answer.includes("7 working days"));
+
+    const metrics = await fetch(`${baseUrl}/api/metrics`).then((r) => r.json());
+    assert.equal(metrics.liveSession.totalScored, 6);
+    assert.equal(metrics.liveSession.approvedFreezeCount, 1);
+    assert.equal(metrics.liveSession.releasedFalsePositiveCount, 1);
+
+    const audit = await fetch(`${baseUrl}/api/audit`).then((r) => r.json());
+    assert.ok(audit.logs.length >= 9);
+
+    // Clean test artifacts from local store
+    store.clear();
+  });
+
+  after(() => {
+    if (server) server.close();
+  });
+});

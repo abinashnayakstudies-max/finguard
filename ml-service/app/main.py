@@ -38,8 +38,13 @@ RAG_ENGINE = HybridPolicyRAG()
 
 @app.on_event("startup")
 def _startup() -> None:
+    _ensure_loaded()
+
+
+def _ensure_loaded() -> None:
     global MODEL_BUNDLE, BASELINE_STATS
-    MODEL_BUNDLE, BASELINE_STATS = load_model_bundle()
+    if not MODEL_BUNDLE or not BASELINE_STATS:
+        MODEL_BUNDLE, BASELINE_STATS = load_model_bundle()
 
 
 class ScoreRequest(BaseModel):
@@ -98,6 +103,7 @@ def health() -> Dict:
 
 @app.post("/score")
 def score_transaction(req: ScoreRequest) -> Dict:
+    _ensure_loaded()
     t0 = time.perf_counter()
     feat_dict = extract_feature_dict(req.model_dump())
     vec = np.array([vectorize(feat_dict)], dtype=float)
@@ -132,6 +138,7 @@ def score_transaction(req: ScoreRequest) -> Dict:
 
 @app.post("/drift")
 def drift_check(req: DriftRequest) -> Dict:
+    _ensure_loaded()
     feat_rows = [extract_feature_dict(e) for e in req.events]
     return evaluate_drift(BASELINE_STATS, feat_rows)
 
