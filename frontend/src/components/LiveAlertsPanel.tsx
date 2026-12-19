@@ -69,16 +69,16 @@ export function LiveAlertsPanel({
           </button>
         </div>
 
-        <div className="grid grid-cols-3 gap-1.5">
+        <div className="grid grid-cols-2 gap-1.5">
           {SCENARIO_BUTTONS.map(({ id, label, Icon, color }) => (
             <button
               key={id}
               onClick={() => onTrigger(id)}
               disabled={busyScenario !== null}
-              className={`flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg text-[11px] font-medium bg-[#081220] border border-[#1b2c46] ${color} transition cursor-pointer disabled:opacity-50`}
+              className={`flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-medium bg-[#081220] border border-[#1b2c46] ${color} transition cursor-pointer disabled:opacity-50 whitespace-nowrap`}
             >
               <Icon className="w-3 h-3 shrink-0" />
-              <span className="truncate">{busyScenario === id ? "..." : label}</span>
+              <span>{busyScenario === id ? "..." : label}</span>
             </button>
           ))}
         </div>
@@ -101,7 +101,9 @@ export function LiveAlertsPanel({
             </button>
           ))}
         </div>
-        <span className="text-[11px] font-mono text-slate-400">{filtered.length} events</span>
+        <span className="text-[11px] font-mono text-slate-400 whitespace-nowrap shrink-0">
+          {filtered.length} events
+        </span>
       </div>
 
       {/* Event Stream */}

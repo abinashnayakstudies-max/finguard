@@ -4,6 +4,7 @@ import { InvestigationCase } from "../types";
 
 interface Props {
   caseItem: InvestigationCase;
+  currentUserName?: string;
   onDecide: (
     decision: "APPROVE_FREEZE_STR" | "RELEASE_FALSE_POSITIVE",
     approvedBy: string,
@@ -12,8 +13,10 @@ interface Props {
   onExportStr: () => void;
 }
 
-export function AgentTracePanel({ caseItem, onDecide, onExportStr }: Props) {
-  const [analystName, setAnalystName] = useState("Principal Officer — BFSI Risk");
+export function AgentTracePanel({ caseItem, currentUserName, onDecide, onExportStr }: Props) {
+  const [analystName, setAnalystName] = useState(
+    currentUserName || "Principal Officer — BFSI Risk"
+  );
   const [notes, setNotes] = useState("");
   const [saving, setSaving] = useState(false);
 

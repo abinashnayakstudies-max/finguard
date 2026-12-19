@@ -1,9 +1,49 @@
-import { AuditEntry, InvestigationCase, MetricsResponse, PolicyCitation, ScenarioType } from "./types";
+import { AuditEntry, AuthUser, InvestigationCase, MetricsResponse, PolicyCitation, ScenarioType, UserRole } from "./types";
 
 const API_BASE = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/, "") ?? "";
 
 function url(path: string) {
   return `${API_BASE}${path}`;
+}
+
+export async function loginUser(email: string, password: string): Promise<{ user: AuthUser; token: string }> {
+  const res = await fetch(url("/api/auth/login"), {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ email, password }),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || "Sign in failed");
+  return data;
+}
+
+export async function registerUser(
+  name: string,
+  email: string,
+  password: string,
+  role: UserRole
+): Promise<{ user: AuthUser; token: string }> {
+  const res = await fetch(url("/api/auth/register"), {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name, email, password, role }),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || "Registration failed");
+  return data;
+}
+
+export async function fetchCurrentUser(token: string): Promise<AuthUser | null> {
+  try {
+    const res = await fetch(url("/api/auth/me"), {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
+    return data.user as AuthUser;
+  } catch {
+    return null;
+  }
 }
 
 export async function fetchHealth() {

@@ -15,10 +15,10 @@ import {
   ArrowRight,
   Info,
 } from "lucide-react";
-import { MainTab } from "./Header";
+import { AppRoute } from "./Sidebar";
 
 interface Props {
-  onNavigate: (tab: MainTab) => void;
+  onNavigate: (tab: AppRoute) => void;
   onOpenCheckPayment: () => void;
   onOpenAudit: () => void;
 }
@@ -32,7 +32,7 @@ const FEATURES = [
       "Displays the live 6-step pipeline for whichever transaction is selected: UPI Event → ML + SHAP (<35 ms) → 3-Tier Router → PII-Masked Agent + 2-Hop Graph → Analyst Approves + STR → Feedback + Drift Check.",
     howToUse:
       "Click any alert in the left stream to watch the active steps highlight in real time (Tier-1/2 stays in Real-Time; Tier-3 HOLD illuminates Escalated and Step 5).",
-    action: { label: "Open Workbench", type: "tab" as const, target: "workbench" as MainTab },
+    action: { label: "Open Workbench", type: "tab" as const, target: "investigations" as AppRoute },
   },
   {
     title: "Live UPI Attack Simulator",
@@ -42,7 +42,7 @@ const FEATURES = [
       "Generates realistic synthetic UPI events across 6 scenarios: Normal, Mule Ring, Structuring (just below ₹10k/₹25k/₹50k), SIM Swap, Scam Call (social engineering), and Phish QR. Supports continuous SSE streaming via Auto-Stream.",
     howToUse:
       "Click any scenario button to fire a single event instantly, or press Auto-Stream to continuously feed traffic into the queue. Filter by ALL, HOLD, NUDGE, or ALLOW.",
-    action: { label: "Try Simulator", type: "tab" as const, target: "workbench" as MainTab },
+    action: { label: "Try Simulator", type: "tab" as const, target: "investigations" as AppRoute },
   },
   {
     title: "Check Custom Payment Modal",
@@ -62,7 +62,7 @@ const FEATURES = [
       "Compares FinGuard's ML risk probability against a traditional static-rule baseline, separates fast score-only ML latency (<35 ms SLA) from total explanation time, plots SHAP feature attributions, and lists counterfactual changes that would reduce risk.",
     howToUse:
       "Check red bars (risk-increasing signals) vs green bars (risk-decreasing signals), read the counterfactual card for 'what would change this decision', and review cited policy pills under the summary.",
-    action: { label: "View in Workbench", type: "tab" as const, target: "workbench" as MainTab },
+    action: { label: "View in Workbench", type: "tab" as const, target: "investigations" as AppRoute },
   },
   {
     title: "Interactive 2-Hop Mule-Ring Graph",
@@ -72,7 +72,7 @@ const FEATURES = [
       "Visualizes inbound fan-in senders and shared devices (Hop 1), the beneficiary VPA / mule hub (Hop 0), and onward relay/cash-out hubs (Hop 2) with animated money-flow edges and legible INR amount pills.",
     howToUse:
       "Click any circle node to inspect its risk score, transaction count, and volume. Use the top-right toggle to switch between PII-Masked tokens and Raw VPAs.",
-    action: { label: "View in Workbench", type: "tab" as const, target: "workbench" as MainTab },
+    action: { label: "View in Workbench", type: "tab" as const, target: "investigations" as AppRoute },
   },
   {
     title: "Agent Trace & Mandatory HITL Gate",
@@ -82,7 +82,7 @@ const FEATURES = [
       "Shows the 5-step LangGraph.js execution trace (pii_redaction_gateway → mule_graph_2hop_tool → hybrid_policy_rag → grounded_case_report → human_approval_gate) plus a side-by-side raw-vs-redacted DPDP Act PII diff.",
     howToUse:
       "On any HOLD or disputed case, enter an officer name and note, then click Approve Debit Freeze + Queue STR or Release as False Positive. AI can never permanently freeze an account alone.",
-    action: { label: "View in Workbench", type: "tab" as const, target: "workbench" as MainTab },
+    action: { label: "View in Workbench", type: "tab" as const, target: "investigations" as AppRoute },
   },
   {
     title: "Bilingual Hindi / English 30s Nudge",
@@ -92,7 +92,7 @@ const FEATURES = [
       "Mobile frame preview of the customer-facing warning shown before UPI PIN authorization. Strictly obeys the FIU-IND tipping-off prohibition (generic scam guidance only — never mentions STR filing).",
     howToUse:
       "Toggle 'हिन्दी में देखें' / 'View in English', watch the live cooling-off countdown, and click Cancel & Report Scam to log a timestamped RBI zero-liability customer dispute.",
-    action: { label: "View in Workbench", type: "tab" as const, target: "workbench" as MainTab },
+    action: { label: "View in Workbench", type: "tab" as const, target: "investigations" as AppRoute },
   },
   {
     title: "FIU-IND STR Export & Audit Log",
@@ -112,7 +112,7 @@ const FEATURES = [
       "Hybrid BM25 + dense TF-IDF vector search with Reciprocal Rank Fusion (RRF), cross-lexical reranking, and faithfulness verification over 5 curated Indian BFSI regulatory circulars (Qdrant-ready in Docker).",
     howToUse:
       "Ask any compliance question or click a preset prompt on the left. Review the cited Circular IDs, BM25 / Vec / Rerank scores, and Faithfulness percentage.",
-    action: { label: "Open Policy RAG", type: "tab" as const, target: "policy" as MainTab },
+    action: { label: "Open Policy RAG", type: "tab" as const, target: "policy" as AppRoute },
   },
   {
     title: "Metrics & Drift Monitor",
@@ -122,7 +122,7 @@ const FEATURES = [
       "Displays reproducible offline benchmark results from ml-service/artifacts/metrics.json (PR-AUC, Recall @ 80% Precision, ML p50/p95 latency, RAG Hit@3 & faithfulness, 3-tier FP drop, escalation rate), live session funnel counts, and PSI drift bars.",
     howToUse:
       "Trigger several attack scenarios, then click Refresh to watch the Live Session Funnel Breakdown and Population Stability Index (PSI) drift status update dynamically.",
-    action: { label: "Open Metrics & Drift", type: "tab" as const, target: "metrics" as MainTab },
+    action: { label: "Open Metrics & Drift", type: "tab" as const, target: "analytics" as AppRoute },
   },
 ];
 
@@ -191,7 +191,7 @@ const API_ROWS = [
 export function DocsView({ onNavigate, onOpenCheckPayment, onOpenAudit }: Props) {
   const triggerAction = (
     action:
-      | { label: string; type: "tab"; target: MainTab }
+      | { label: string; type: "tab"; target: AppRoute }
       | { label: string; type: "check" }
       | { label: string; type: "audit" }
   ) => {

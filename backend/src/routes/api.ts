@@ -11,6 +11,7 @@ import { buildFiuIndStrPayload } from "../services/strExporter";
 import { queryPolicyRag } from "../services/ragService";
 import { generatePolicyChatAnswer } from "../services/llmService";
 import { config } from "../config";
+import { authService } from "../services/auth";
 import { InvestigationCase, ScenarioType, UpiEvent } from "../types";
 
 export const apiRouter = Router();
@@ -71,6 +72,48 @@ export async function processAndBroadcastScenario(scenario?: ScenarioType): Prom
 
 let simulatorTimer: NodeJS.Timeout | null = null;
 let simulatorRunning = false;
+
+const RegisterSchema = z.object({
+  name: z.string().min(2).max(80),
+  email: z.string().email().max(120),
+  password: z.string().min(6).max(120),
+  role: z.enum(["FRAUD_ANALYST", "PRINCIPAL_OFFICER"]).default("FRAUD_ANALYST"),
+});
+
+const LoginSchema = z.object({
+  email: z.string().email().max(120),
+  password: z.string().min(1).max(120),
+});
+
+apiRouter.post("/auth/register", (req: Request, res: Response) => {
+  const parsed = RegisterSchema.safeParse(req.body ?? {});
+  if (!parsed.success) return res.status(400).json({ error: "Please enter a valid name, email, and password (6+ chars)." });
+  try {
+    const result = authService.register(parsed.data);
+    return res.status(201).json(result);
+  } catch (err) {
+    if (err instanceof Error && err.message === "EMAIL_EXISTS") {
+      return res.status(409).json({ error: "An account with this email already exists." });
+    }
+    return res.status(500).json({ error: "Registration failed." });
+  }
+});
+
+apiRouter.post("/auth/login", (req: Request, res: Response) => {
+  const parsed = LoginSchema.safeParse(req.body ?? {});
+  if (!parsed.success) return res.status(400).json({ error: "Please enter a valid email and password." });
+  const result = authService.login(parsed.data.email, parsed.data.password);
+  if (!result) return res.status(401).json({ error: "Invalid email or password." });
+  return res.json(result);
+});
+
+apiRouter.get("/auth/me", (req: Request, res: Response) => {
+  const header = req.headers.authorization ?? "";
+  const token = header.startsWith("Bearer ") ? header.slice(7).trim() : "";
+  const user = token ? authService.verifyToken(token) : null;
+  if (!user) return res.status(401).json({ error: "Unauthorized" });
+  return res.json({ user });
+});
 
 apiRouter.get("/stream", (req: Request, res: Response) => {
   res.writeHead(200, {

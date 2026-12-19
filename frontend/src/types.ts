@@ -1,3 +1,13 @@
+export type UserRole = "FRAUD_ANALYST" | "PRINCIPAL_OFFICER";
+
+export interface AuthUser {
+  userId: string;
+  name: string;
+  email: string;
+  role: UserRole;
+  createdAt: string;
+}
+
 export type RiskTier = "ALLOW" | "NUDGE" | "HOLD";
 
 export type ScenarioType =

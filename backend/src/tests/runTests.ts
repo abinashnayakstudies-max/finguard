@@ -157,6 +157,47 @@ describe("HTTP REST & SSE API Integration Tests", () => {
     const health = await fetch(`${baseUrl}/api/health`).then((r) => r.json());
     assert.equal(health.status, "ok");
 
+    // 1b. Auth: seeded demo login, bad password, register, duplicate 409, /auth/me
+    const badLogin = await fetch(`${baseUrl}/api/auth/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: "analyst@finguard.ai", password: "wrong" }),
+    });
+    assert.equal(badLogin.status, 401);
+
+    const demoLogin = await fetch(`${baseUrl}/api/auth/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: "analyst@finguard.ai", password: "Demo@1234" }),
+    });
+    assert.equal(demoLogin.status, 200);
+    const loginData = await demoLogin.json();
+    assert.equal(loginData.user.role, "FRAUD_ANALYST");
+    assert.ok(loginData.token);
+
+    const me = await fetch(`${baseUrl}/api/auth/me`, {
+      headers: { Authorization: `Bearer ${loginData.token}` },
+    });
+    assert.equal(me.status, 200);
+    const meBad = await fetch(`${baseUrl}/api/auth/me`, {
+      headers: { Authorization: "Bearer invalid.token" },
+    });
+    assert.equal(meBad.status, 401);
+
+    const uniqueEmail = `tester+${Date.now()}@finguard.ai`;
+    const reg = await fetch(`${baseUrl}/api/auth/register`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: "Test Analyst", email: uniqueEmail, password: "Password@1", role: "PRINCIPAL_OFFICER" }),
+    });
+    assert.equal(reg.status, 201);
+    const dupReg = await fetch(`${baseUrl}/api/auth/register`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: "Test Analyst", email: uniqueEmail, password: "Password@1" }),
+    });
+    assert.equal(dupReg.status, 409);
+
     // 2. Trigger all 6 scenarios
     const scenarios = ["normal", "mule_ring", "structuring", "sim_swap", "social_engineering", "phishing_qr"];
     const createdIds: Record<string, string> = {};
