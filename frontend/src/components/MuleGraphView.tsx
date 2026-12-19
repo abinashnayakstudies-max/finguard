@@ -18,26 +18,26 @@ export function MuleGraphView({ graph }: Props) {
     );
   }
 
-  // Deterministic radial/layered layout across hops 1 -> 0 -> 2
-  const width = 720;
-  const height = 340;
-  const pos = new Map<string, { x: number; y: number }>();
-
+  // Dynamic layered layout across hops 1 -> 0 -> 2 so many fan-in nodes never overlap
+  const width = 760;
   const hop1 = graph.nodes.filter((n) => n.hop === 1);
   const hop0 = graph.nodes.filter((n) => n.hop === 0);
   const hop2 = graph.nodes.filter((n) => n.hop === 2);
+  const maxRows = Math.max(hop1.length, hop0.length, hop2.length, 3);
+  const height = Math.max(360, maxRows * 68 + 40);
+  const pos = new Map<string, { x: number; y: number }>();
 
   hop1.forEach((n, i) => {
-    const gap = height / (hop1.length + 1);
-    pos.set(n.id, { x: 115, y: gap * (i + 1) });
+    const gap = (height - 40) / (hop1.length + 1);
+    pos.set(n.id, { x: 118, y: 20 + gap * (i + 1) });
   });
   hop0.forEach((n, i) => {
-    const gap = height / (hop0.length + 1);
-    pos.set(n.id, { x: 350, y: gap * (i + 1) });
+    const gap = (height - 40) / (hop0.length + 1);
+    pos.set(n.id, { x: 375, y: 20 + gap * (i + 1) });
   });
   hop2.forEach((n, i) => {
-    const x = i === 0 ? 545 : 640;
-    const y = hop2.length === 1 ? height / 2 : 115 + i * 115;
+    const x = i === 0 ? 565 : 675;
+    const y = hop2.length === 1 ? height / 2 : height / 2 + (i - (hop2.length - 1) / 2) * 120;
     pos.set(n.id, { x, y });
   });
 
@@ -57,7 +57,7 @@ export function MuleGraphView({ graph }: Props) {
           <Network className="w-4 h-4 text-teal-300" />
           <span className="text-sm font-semibold text-white">Interactive 2-Hop Mule Network</span>
           <span
-            className={`px-2 py-0.5 rounded-full text-[11px] font-bold border ${
+            className={`px-2 py-0.5 rounded-full text-[11px] font-bold border whitespace-nowrap ${
               graph.ringDetected
                 ? "bg-rose-500/15 text-rose-300 border-rose-500/40"
                 : "bg-emerald-500/15 text-emerald-300 border-emerald-500/40"
@@ -97,14 +97,14 @@ export function MuleGraphView({ graph }: Props) {
       </div>
 
       {/* Interactive SVG Graph */}
-      <div className="relative bg-[#07101d] border border-[#1b2c46] rounded-2xl overflow-hidden">
-        <div className="absolute top-2.5 left-3 flex items-center gap-4 text-[10px] text-slate-400 z-10 pointer-events-none">
-          <span>HOP 1 · Senders / Device</span>
-          <span>HOP 0 · Beneficiary</span>
-          <span>HOP 2 · Relay / Cashout</span>
+      <div className="bg-[#07101d] border border-[#1b2c46] rounded-2xl overflow-hidden">
+        <div className="grid grid-cols-3 text-center px-3 py-2 border-b border-[#15243b] bg-[#0a1526] text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+          <span>Hop 1 · Senders / Device</span>
+          <span>Hop 0 · Beneficiary</span>
+          <span>Hop 2 · Relay / Cashout</span>
         </div>
 
-        <svg viewBox={`0 0 ${width} ${height}`} className="w-full h-[320px] select-none">
+        <svg viewBox={`0 0 ${width} ${height}`} className="w-full h-auto max-h-[520px] select-none block">
           <defs>
             <marker id="arrowMint" markerWidth="8" markerHeight="8" refX="7" refY="3" orient="auto">
               <path d="M0,0 L0,6 L7,3 z" fill="#2dd4bf" />
@@ -118,8 +118,8 @@ export function MuleGraphView({ graph }: Props) {
           </defs>
 
           {/* Subtle lane dividers */}
-          <line x1="235" y1="24" x2="235" y2={height - 16} stroke="#16253b" strokeDasharray="4 4" />
-          <line x1="462" y1="24" x2="462" y2={height - 16} stroke="#16253b" strokeDasharray="4 4" />
+          <line x1="252" y1="12" x2="252" y2={height - 12} stroke="#16253b" strokeDasharray="4 4" />
+          <line x1="492" y1="12" x2="492" y2={height - 12} stroke="#16253b" strokeDasharray="4 4" />
 
           {/* Edges */}
           {graph.edges.map((e) => {
@@ -130,32 +130,45 @@ export function MuleGraphView({ graph }: Props) {
             const isDevice = e.relation === "SHARED_DEVICE";
             const stroke = isLayer ? "#fb7185" : isDevice ? "#fbbf24" : "#2dd4bf";
             const marker = isLayer ? "url(#arrowRose)" : isDevice ? "url(#arrowAmber)" : "url(#arrowMint)";
-            const mx = (s.x + t.x) / 2;
-            const my = (s.y + t.y) / 2 - 6;
+            const lx = s.x + (t.x - s.x) * 0.56;
+            const ly = s.y + (t.y - s.y) * 0.56;
+            const amtLabel = `₹${Math.round(e.amount).toLocaleString("en-IN")}`;
 
             return (
               <g key={e.id}>
                 <line
-                  x1={s.x + (s.x < t.x ? 26 : -26)}
+                  x1={s.x + (s.x < t.x ? 25 : -25)}
                   y1={s.y}
-                  x2={t.x - (s.x < t.x ? 28 : -28)}
+                  x2={t.x - (s.x < t.x ? 30 : -30)}
                   y2={t.y}
                   stroke={stroke}
-                  strokeOpacity={0.75}
-                  strokeWidth={isLayer ? 2.4 : 1.7}
+                  strokeOpacity={0.72}
+                  strokeWidth={isLayer ? 2.4 : 1.6}
                   strokeDasharray={isLayer || isDevice ? "6 4" : undefined}
                   className={isLayer ? "edge-flow" : undefined}
                   markerEnd={marker}
                 />
                 {e.amount > 0 && (
-                  <text
-                    x={mx}
-                    y={my}
-                    textAnchor="middle"
-                    className="fill-slate-400 text-[9px] font-mono"
-                  >
-                    ₹{Math.round(e.amount).toLocaleString("en-IN")}
-                  </text>
+                  <g transform={`translate(${lx}, ${ly})`}>
+                    <rect
+                      x={-26}
+                      y={-8}
+                      width={52}
+                      height={15}
+                      rx={4}
+                      fill="#07101d"
+                      fillOpacity={0.92}
+                      stroke="#1b2c46"
+                      strokeWidth={0.8}
+                    />
+                    <text
+                      textAnchor="middle"
+                      dy="3.5"
+                      className="fill-slate-300 text-[9px] font-mono"
+                    >
+                      {amtLabel}
+                    </text>
+                  </g>
                 )}
               </g>
             );
@@ -167,7 +180,7 @@ export function MuleGraphView({ graph }: Props) {
             if (!p) return null;
             const c = nodeColor(n);
             const isSelected = activeNode?.id === n.id;
-            const r = n.hop === 0 ? 28 : 21;
+            const r = n.hop === 0 ? 28 : 20;
 
             return (
               <g
@@ -178,7 +191,7 @@ export function MuleGraphView({ graph }: Props) {
               >
                 {n.flagged && (
                   <circle
-                    r={r + 6}
+                    r={r + 5}
                     fill="none"
                     stroke={c.stroke}
                     strokeOpacity={0.28}

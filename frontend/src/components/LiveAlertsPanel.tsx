@@ -24,7 +24,7 @@ const SCENARIO_BUTTONS: Array<{
   { id: "structuring", label: "Structuring", Icon: Split, color: "hover:border-amber-400/50 text-amber-300" },
   { id: "sim_swap", label: "SIM Swap", Icon: Smartphone, color: "hover:border-rose-400/50 text-rose-300" },
   { id: "social_engineering", label: "Scam Call", Icon: MessageSquareWarning, color: "hover:border-amber-400/50 text-amber-300" },
-  { id: "phishing_qr", label: "Phishing QR", Icon: QrCode, color: "hover:border-amber-400/50 text-amber-300" },
+  { id: "phishing_qr", label: "Phish QR", Icon: QrCode, color: "hover:border-amber-400/50 text-amber-300" },
 ];
 
 export function LiveAlertsPanel({

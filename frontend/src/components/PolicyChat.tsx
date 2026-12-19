@@ -145,8 +145,8 @@ export function PolicyChat() {
                           <span className="font-mono font-semibold text-cyan-300">
                             {c.circularId}
                           </span>
-                          <span className="font-mono text-[10px] text-slate-400">
-                            BM25 {c.bm25Score.toFixed(2)} · Vec {c.vectorScore.toFixed(2)} · R{" "}
+                          <span className="font-mono text-[10px] text-slate-400 whitespace-nowrap shrink-0">
+                            BM25 {c.bm25Score.toFixed(2)} · Vec {c.vectorScore.toFixed(2)} · R{"\u00A0"}
                             {c.rerankScore.toFixed(2)}
                           </span>
                         </div>

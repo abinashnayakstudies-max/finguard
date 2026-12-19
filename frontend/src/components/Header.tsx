@@ -43,7 +43,7 @@ export function Header({
 
   return (
     <header className="sticky top-0 z-30 border-b border-[#1b2c46] bg-[#060d18]/90 backdrop-blur-md">
-      <div className="max-w-[1440px] mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
+      <div className="max-w-[1440px] mx-auto px-4 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">
           <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-teal-400 to-cyan-500 flex items-center justify-center shadow-lg shadow-teal-500/20 shrink-0">
             <ShieldCheck className="w-5 h-5 text-[#06101b]" />
