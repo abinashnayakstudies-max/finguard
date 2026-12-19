@@ -1,35 +1,35 @@
 {
-  "generatedAt": "2026-12-19T16:48:20.048244+00:00",
+  "generatedAt": "2026-12-19T18:13:12.245915+00:00",
   "dataset": {
     "name": "PaySim-schema + synthetic UPI behavioral signals",
     "totalRows": 12000,
     "trainRows": 9000,
     "testRows": 3000,
-    "fraudRatePct": 3.2
+    "fraudRatePct": 4.5
   },
   "model": {
     "engine": "hist_gradient_boosting",
     "version": "finguard-v1.0.0",
-    "prAuc": 0.9722,
-    "ruleBaselinePrAuc": 0.1663,
-    "prAucLift": 0.8059,
-    "rocAuc": 0.9985,
-    "recallAt80Precision": 0.9691,
+    "prAuc": 0.9919,
+    "ruleBaselinePrAuc": 0.1651,
+    "prAucLift": 0.8268,
+    "rocAuc": 0.998,
+    "recallAt80Precision": 0.9926,
     "ruleRecallAt80Precision": 0.0
   },
   "latency": {
-    "mlP50Ms": 3.5,
-    "mlP95Ms": 4.91,
+    "mlP50Ms": 3.46,
+    "mlP95Ms": 4.43,
     "targetSlaMs": 35.0,
     "agentP95MsTarget": 1450.0
   },
   "routing": {
-    "allowRatePct": 95.9,
-    "nudgeRatePct": 0.67,
-    "holdEscalationRatePct": 3.43,
-    "naiveBlockFalsePositives": 29,
-    "tier3HoldFalsePositives": 12,
-    "falsePositiveDropPct": 58.6
+    "allowRatePct": 95.43,
+    "nudgeRatePct": 0.13,
+    "holdEscalationRatePct": 4.43,
+    "naiveBlockFalsePositives": 5,
+    "tier3HoldFalsePositives": 1,
+    "falsePositiveDropPct": 80.0
   },
   "rag": {
     "evalQueries": 10,

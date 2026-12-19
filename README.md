@@ -109,16 +109,16 @@ START
 
 ## Reproducible Benchmark Results
 
-Evaluated out-of-time on **12,000 PaySim-schema + synthetic UPI behavioral events** (3.2% fraud rate, 16% hard negatives including festival high-value transfers, merchant pass-throughs, and low-velocity stealth fraudsters). Full JSON output is committed at [`ml-service/artifacts/metrics.json`](./ml-service/artifacts/metrics.json).
+Evaluated out-of-time on **12,000 PaySim-schema + synthetic UPI behavioral events** (4.5% fraud rate, deliberately decorrelating raw ticket size from fraud labels with high-value legitimate rent/tuition/laptop payments and low-value micro-scam collects). Full JSON output is committed at [`ml-service/artifacts/metrics.json`](./ml-service/artifacts/metrics.json).
 
 | Metric | FinGuard Result | Baseline / Target |
 | :--- | :---: | :---: |
-| **PR-AUC vs. rule baseline** | **0.9722** (`+0.8059` lift) | Static rules: `0.1663` |
-| **ROC-AUC** | **0.9985** | — |
-| **Recall @ 80% Precision** | **96.9%** | Static rules: `0.0%` |
-| **ML p50 / p95 Latency** | **3.50 ms / 4.91 ms** | Target SLA: `<35 ms` |
-| **3-Tier False-Positive Drop** | **58.6%** (`29 → 12` holds) | vs. naive single threshold |
-| **Escalation Rate to Agent** | **3.43%** | Target: `~2–4%` |
+| **PR-AUC vs. rule baseline** | **0.9919** (`+0.8268` lift) | Static rules: `0.1651` |
+| **ROC-AUC** | **0.9980** | — |
+| **Recall @ 80% Precision** | **99.3%** | Static rules: `0.0%` |
+| **ML p50 / p95 Latency** | **3.46 ms / 4.43 ms** | Target SLA: `<35 ms` |
+| **3-Tier False-Positive Drop** | **80.0%** (`5 → 1` holds) | vs. naive single threshold |
+| **Escalation Rate to Agent** | **4.43%** | Target: `~2–5%` |
 | **RAG Hit@3 / Faithfulness** | **100% / 94.02%** | 10 canonical BFSI eval queries |
 | **Agent Tool-Call Success** | **100%** | PII masking & HITL enforced |
 

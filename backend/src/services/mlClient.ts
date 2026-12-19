@@ -52,19 +52,24 @@ function computeLocalParityScore(event: UpiEvent): MlScoreResult {
       feature: "amount_vs_avg_ratio",
       label: "Amount / 30d Avg Ratio",
       value: Number(amountRatio.toFixed(2)),
-      contrib: Math.max(-0.2, Math.min(1.8, (amountRatio - 2.0) * 0.2)),
+      // Keep ticket-size influence gentle so clean large rent/tuition transfers stay ALLOW
+      contrib: Math.max(-0.15, Math.min(0.55, (amountRatio - 2.5) * 0.06)),
     },
     {
       feature: "balance_drain_ratio",
       label: "Balance Drain Ratio",
       value: Number(drainRatio.toFixed(2)),
-      contrib: (drainRatio - 0.28) * 1.45,
+      contrib: Math.max(-0.15, Math.min(0.75, (drainRatio - 0.35) * 1.1)),
     },
     {
       feature: "near_threshold_structuring",
       label: "Near-Threshold Structuring",
       value: event.nearThresholdStructuring,
-      contrib: event.nearThresholdStructuring > 0 ? 1.05 : -0.05,
+      // Only flag structuring when backed by repeat velocity or a new payee
+      contrib:
+        event.nearThresholdStructuring > 0 && (event.txVelocity10m >= 2 || event.isNewPayee)
+          ? 0.95
+          : -0.04,
     },
     {
       feature: "is_new_payee",

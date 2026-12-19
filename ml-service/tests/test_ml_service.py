@@ -156,6 +156,37 @@ def test_rag_hybrid_search_and_faithfulness():
     assert high > low
 
 
+def test_no_raw_amount_shortcut_bias():
+    _startup()
+    # Large legitimate daytime rent/tuition transfers to known payees must NOT trigger HOLD
+    tuition = score_transaction(
+        ScoreRequest(**_make_normal_event(amount=45000.0, senderAvgAmount30d=2000.0, oldBalanceOrig=150000.0))
+    )
+    rent = score_transaction(
+        ScoreRequest(**_make_normal_event(amount=85000.0, senderAvgAmount30d=2000.0, oldBalanceOrig=180000.0, hourOfDay=12))
+    )
+    assert tuition["riskScore"] < 0.35 and tuition["tier"] == "ALLOW", tuition
+    assert rent["riskScore"] < 0.35 and rent["tier"] == "ALLOW", rent
+
+    # Low-value behavioral scams (screen-share + collect + mule hub) MUST still be caught
+    micro_scam = score_transaction(
+        ScoreRequest(
+            **_make_normal_event(
+                amount=499.0,
+                hourOfDay=2,
+                isNewPayee=True,
+                isCollectRequest=True,
+                screenShareActive=True,
+                payeeFanIn1h=16,
+                payeePassThroughRatio=0.92,
+                deviceAccountCount=4,
+                payeeRiskPrior=0.78,
+            )
+        )
+    )
+    assert micro_scam["riskScore"] >= 0.72 and micro_scam["tier"] == "HOLD", micro_scam
+
+
 def test_saved_evaluation_metrics_contract():
     m = get_metrics()
     assert m["model"]["prAuc"] > m["model"]["ruleBaselinePrAuc"]
