@@ -1,0 +1,46 @@
+{
+  "generatedAt": "2026-12-19T16:48:20.048244+00:00",
+  "dataset": {
+    "name": "PaySim-schema + synthetic UPI behavioral signals",
+    "totalRows": 12000,
+    "trainRows": 9000,
+    "testRows": 3000,
+    "fraudRatePct": 3.2
+  },
+  "model": {
+    "engine": "hist_gradient_boosting",
+    "version": "finguard-v1.0.0",
+    "prAuc": 0.9722,
+    "ruleBaselinePrAuc": 0.1663,
+    "prAucLift": 0.8059,
+    "rocAuc": 0.9985,
+    "recallAt80Precision": 0.9691,
+    "ruleRecallAt80Precision": 0.0
+  },
+  "latency": {
+    "mlP50Ms": 3.5,
+    "mlP95Ms": 4.91,
+    "targetSlaMs": 35.0,
+    "agentP95MsTarget": 1450.0
+  },
+  "routing": {
+    "allowRatePct": 95.9,
+    "nudgeRatePct": 0.67,
+    "holdEscalationRatePct": 3.43,
+    "naiveBlockFalsePositives": 29,
+    "tier3HoldFalsePositives": 12,
+    "falsePositiveDropPct": 58.6
+  },
+  "rag": {
+    "evalQueries": 10,
+    "hitRateAt3": 1.0,
+    "meanFaithfulness": 0.9402,
+    "corpusChunks": 18,
+    "backend": "local_hybrid_bm25_tfidf"
+  },
+  "agent": {
+    "toolCallSuccessRate": 1.0,
+    "piiMaskingEnforced": true,
+    "humanApprovalGateEnforced": true
+  }
+}
