@@ -15,6 +15,7 @@ export function LoginView({ onAuthenticated }: Props) {
   const [role, setRole] = useState<UserRole>("FRAUD_ANALYST");
   const [showPw, setShowPw] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [wakingServer, setWakingServer] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   // 2-step Gmail / Email OTP verification state for Create account
@@ -26,6 +27,16 @@ export function LoginView({ onAuthenticated }: Props) {
   const [deliveryMode, setDeliveryMode] = useState<"email_provider" | "demo_preview" | null>(null);
   const [demoOtp, setDemoOtp] = useState<string | null>(null);
   const [verificationToken, setVerificationToken] = useState<string | null>(null);
+
+  // Show a calm wake-up note if free-tier backend takes >3.5s to respond
+  useEffect(() => {
+    if (!loading && !otpSending) {
+      setWakingServer(false);
+      return;
+    }
+    const timer = setTimeout(() => setWakingServer(true), 3500);
+    return () => clearTimeout(timer);
+  }, [loading, otpSending]);
 
   useEffect(() => {
     if (resendCooldown <= 0) return;
@@ -293,6 +304,12 @@ export function LoginView({ onAuthenticated }: Props) {
                   </label>
                 )}
               </>
+            )}
+
+            {wakingServer && !error && (
+              <div className="text-xs text-cyan-200 bg-cyan-500/15 border border-cyan-400/35 rounded-lg px-3 py-2">
+                Waking up cloud backend (free tier takes ~30–45s after idle)...
+              </div>
             )}
 
             {error && (

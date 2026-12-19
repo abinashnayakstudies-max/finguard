@@ -9,7 +9,9 @@ interface PersistedState {
   driftBuffer: Record<string, unknown>[];
 }
 
-const DATA_FILE = path.resolve(__dirname, "../../data/runtime-state.json");
+const DATA_FILE = process.env.FINGUARD_DATA_FILE
+  ? path.resolve(process.env.FINGUARD_DATA_FILE)
+  : path.resolve(__dirname, "../../data/runtime-state.json");
 
 /**
  * Durable local store (JSON-backed) designed to mirror the PostgreSQL repository

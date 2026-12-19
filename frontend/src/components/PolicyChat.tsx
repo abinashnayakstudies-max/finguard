@@ -1,7 +1,9 @@
-import { useState } from "react";
-import { BookOpen, Send, ShieldCheck, Sparkles } from "lucide-react";
+import { useEffect, useState } from "react";
+import { BookOpen, Send, ShieldCheck, Sparkles, Trash2 } from "lucide-react";
 import { askPolicyChat } from "../api";
 import { PolicyCitation } from "../types";
+
+const STORAGE_KEY = "finguard_policy_chat_v1";
 
 interface Message {
   role: "user" | "assistant";
@@ -12,6 +14,13 @@ interface Message {
   citations?: PolicyCitation[];
 }
 
+const WELCOME_MSG: Message = {
+  role: "assistant",
+  text: "Ask me anything about FinGuard's indexed RBI, NPCI UPI, FIU-IND PMLA, and DPDP Act 2023 compliance circulars. Every answer uses hybrid BM25 + TF-IDF vector retrieval, reranking, and faithfulness verification.",
+  faithfulness: 1,
+  ragBackend: "hybrid_bm25_tfidf",
+};
+
 const SAMPLE_QUESTIONS = [
   "Can an AI agent permanently freeze an account without human approval?",
   "What are the 2-hop mule network signals under NPCI OC-189?",
@@ -21,16 +30,37 @@ const SAMPLE_QUESTIONS = [
 ];
 
 export function PolicyChat() {
-  const [messages, setMessages] = useState<Message[]>([
-    {
-      role: "assistant",
-      text: "Ask me anything about FinGuard's indexed RBI, NPCI UPI, FIU-IND PMLA, and DPDP Act 2023 compliance circulars. Every answer uses hybrid BM25 + TF-IDF vector retrieval, reranking, and faithfulness verification.",
-      faithfulness: 1,
-      ragBackend: "hybrid_bm25_tfidf",
-    },
-  ]);
+  const [messages, setMessages] = useState<Message[]>(() => {
+    try {
+      const saved = sessionStorage.getItem(STORAGE_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved) as Message[];
+        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      }
+    } catch {
+      // ignore storage errors
+    }
+    return [WELCOME_MSG];
+  });
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    try {
+      sessionStorage.setItem(STORAGE_KEY, JSON.stringify(messages.slice(-30)));
+    } catch {
+      // ignore storage errors
+    }
+  }, [messages]);
+
+  const clearChat = () => {
+    setMessages([WELCOME_MSG]);
+    try {
+      sessionStorage.removeItem(STORAGE_KEY);
+    } catch {
+      // ignore
+    }
+  };
 
   const send = async (q: string) => {
     const question = q.trim();
@@ -110,9 +140,21 @@ export function PolicyChat() {
             <Sparkles className="w-4 h-4 text-teal-300" />
             <h2 className="text-sm font-semibold text-white">RBI &amp; NPCI Policy Grounded Chat</h2>
           </div>
-          <span className="text-[10px] font-mono text-teal-300 bg-teal-400/10 border border-teal-400/30 px-2 py-0.5 rounded-full">
-            Citation Faithfulness Checked
-          </span>
+          <div className="flex items-center gap-2">
+            <span className="text-[10px] font-mono text-teal-300 bg-teal-400/10 border border-teal-400/30 px-2 py-0.5 rounded-full">
+              Citation Faithfulness Checked
+            </span>
+            {messages.length > 1 && (
+              <button
+                type="button"
+                onClick={clearChat}
+                title="Clear chat history"
+                className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
         </div>
 
         <div className="flex-1 overflow-y-auto p-5 space-y-4">

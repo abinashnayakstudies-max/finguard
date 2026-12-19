@@ -1,7 +1,21 @@
 import { describe, it, after } from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import express from "express";
 import type { Server } from "node:http";
+
+// Isolate test storage so running `npm test` never clobbers the live dev store
+const TEST_DATA_FILE = path.join(os.tmpdir(), `finguard-test-${process.pid}.json`);
+process.env.FINGUARD_DATA_FILE = TEST_DATA_FILE;
+after(() => {
+  try {
+    if (fs.existsSync(TEST_DATA_FILE)) fs.unlinkSync(TEST_DATA_FILE);
+  } catch {
+    // ignore cleanup errors
+  }
+});
 
 import { redactPii } from "../services/pii";
 import { buildTwoHopMuleGraph } from "../services/graphTool";

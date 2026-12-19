@@ -221,7 +221,8 @@ export async function scoreTransaction(event: UpiEvent): Promise<MlScoreResult> 
 
 export async function fetchMlHealth(): Promise<{ online: boolean; engine?: string; ragBackend?: string }> {
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 500);
+  // Allow headroom for cloud internal latency / cold starts on hosted tiers
+  const timeout = setTimeout(() => controller.abort(), 2500);
   try {
     const resp = await fetch(`${config.mlServiceUrl}/health`, { signal: controller.signal });
     if (!resp.ok) return { online: false };
