@@ -12,6 +12,7 @@ import { queryPolicyRag } from "../services/ragService";
 import { generatePolicyChatAnswer } from "../services/llmService";
 import { config } from "../config";
 import { authService } from "../services/auth";
+import { otpService } from "../services/otp";
 import { InvestigationCase, ScenarioType, UpiEvent } from "../types";
 
 export const apiRouter = Router();
@@ -73,11 +74,21 @@ export async function processAndBroadcastScenario(scenario?: ScenarioType): Prom
 let simulatorTimer: NodeJS.Timeout | null = null;
 let simulatorRunning = false;
 
+const OtpSendSchema = z.object({
+  email: z.string().email().max(120),
+});
+
+const OtpVerifySchema = z.object({
+  email: z.string().email().max(120),
+  otp: z.string().regex(/^\d{6}$/, "OTP must be 6 digits"),
+});
+
 const RegisterSchema = z.object({
   name: z.string().min(2).max(80),
   email: z.string().email().max(120),
   password: z.string().min(6).max(120),
   role: z.enum(["FRAUD_ANALYST", "PRINCIPAL_OFFICER"]).default("FRAUD_ANALYST"),
+  verificationToken: z.string().optional(),
 });
 
 const LoginSchema = z.object({
@@ -85,11 +96,54 @@ const LoginSchema = z.object({
   password: z.string().min(1).max(120),
 });
 
+apiRouter.post("/auth/otp/send", async (req: Request, res: Response) => {
+  const parsed = OtpSendSchema.safeParse(req.body ?? {});
+  if (!parsed.success) return res.status(400).json({ error: "Please enter a valid Gmail or email address." });
+  try {
+    const result = await otpService.sendOtp(parsed.data.email);
+    return res.json(result);
+  } catch (err) {
+    if (err instanceof Error && err.message === "COOLDOWN") {
+      const wait = (err as Error & { retryAfterSec?: number }).retryAfterSec ?? 30;
+      return res.status(429).json({ error: `Please wait ${wait}s before requesting another OTP.`, retryAfterSec: wait });
+    }
+    return res.status(500).json({ error: "Failed to send OTP." });
+  }
+});
+
+apiRouter.post("/auth/otp/verify", (req: Request, res: Response) => {
+  const parsed = OtpVerifySchema.safeParse(req.body ?? {});
+  if (!parsed.success) return res.status(400).json({ error: "Please enter the 6-digit OTP code." });
+  try {
+    const result = otpService.verifyOtp(parsed.data.email, parsed.data.otp);
+    return res.json({ verified: true, ...result });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : "INVALID_OTP";
+    if (msg === "OTP_EXPIRED") return res.status(400).json({ error: "OTP expired. Please request a new code." });
+    if (msg === "TOO_MANY_ATTEMPTS") return res.status(429).json({ error: "Too many wrong attempts. Request a new OTP." });
+    if (msg === "OTP_NOT_FOUND") return res.status(400).json({ error: "No active OTP found for this email. Send OTP first." });
+    return res.status(400).json({ error: "Incorrect OTP code. Please try again." });
+  }
+});
+
 apiRouter.post("/auth/register", (req: Request, res: Response) => {
   const parsed = RegisterSchema.safeParse(req.body ?? {});
   if (!parsed.success) return res.status(400).json({ error: "Please enter a valid name, email, and password (6+ chars)." });
+  let emailVerified = false;
+  if (parsed.data.verificationToken) {
+    if (!otpService.verifyEmailToken(parsed.data.verificationToken, parsed.data.email)) {
+      return res.status(400).json({ error: "Email verification expired or invalid. Please re-verify OTP." });
+    }
+    emailVerified = true;
+  }
   try {
-    const result = authService.register(parsed.data);
+    const result = authService.register({
+      name: parsed.data.name,
+      email: parsed.data.email,
+      password: parsed.data.password,
+      role: parsed.data.role,
+      emailVerified,
+    });
     return res.status(201).json(result);
   } catch (err) {
     if (err instanceof Error && err.message === "EMAIL_EXISTS") {

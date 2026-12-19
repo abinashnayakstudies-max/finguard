@@ -9,6 +9,7 @@ export interface PublicUser {
   name: string;
   email: string;
   role: UserRole;
+  emailVerified?: boolean;
   createdAt: string;
 }
 
@@ -32,6 +33,7 @@ function toPublic(u: StoredUser): PublicUser {
     name: u.name,
     email: u.email,
     role: u.role,
+    emailVerified: Boolean(u.emailVerified),
     createdAt: u.createdAt,
   };
 }
@@ -98,7 +100,13 @@ class AuthService {
     if (changed) this.persist();
   }
 
-  register(params: { name: string; email: string; password: string; role?: UserRole }): {
+  register(params: {
+    name: string;
+    email: string;
+    password: string;
+    role?: UserRole;
+    emailVerified?: boolean;
+  }): {
     user: PublicUser;
     token: string;
   } {
@@ -112,6 +120,7 @@ class AuthService {
       name: params.name.trim(),
       email,
       role: params.role ?? "FRAUD_ANALYST",
+      emailVerified: Boolean(params.emailVerified),
       salt,
       passwordHash: hashPassword(params.password, salt),
       createdAt: new Date().toISOString(),

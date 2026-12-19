@@ -17,16 +17,48 @@ export async function loginUser(email: string, password: string): Promise<{ user
   return data;
 }
 
+export async function sendEmailOtp(email: string): Promise<{
+  sent: boolean;
+  expiresInSec: number;
+  deliveryMode: "email_provider" | "demo_preview";
+  demoOtp?: string;
+}> {
+  const res = await fetch(url("/api/auth/otp/send"), {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ email }),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || "Failed to send OTP");
+  return data;
+}
+
+export async function verifyEmailOtp(email: string, otp: string): Promise<{
+  verified: boolean;
+  verificationToken: string;
+  email: string;
+}> {
+  const res = await fetch(url("/api/auth/otp/verify"), {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ email, otp }),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || "Invalid OTP code");
+  return data;
+}
+
 export async function registerUser(
   name: string,
   email: string,
   password: string,
-  role: UserRole
+  role: UserRole,
+  verificationToken?: string
 ): Promise<{ user: AuthUser; token: string }> {
   const res = await fetch(url("/api/auth/register"), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ name, email, password, role }),
+    body: JSON.stringify({ name, email, password, role, verificationToken }),
   });
   const data = await res.json();
   if (!res.ok) throw new Error(data.error || "Registration failed");

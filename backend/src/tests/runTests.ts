@@ -184,13 +184,57 @@ describe("HTTP REST & SSE API Integration Tests", () => {
     });
     assert.equal(meBad.status, 401);
 
-    const uniqueEmail = `tester+${Date.now()}@finguard.ai`;
+    const uniqueEmail = `tester+${Date.now()}@gmail.com`;
+    // 1c. Gmail OTP flow: send, cooldown 429, wrong OTP 400, verify OTP, register with token
+    const otpSend = await fetch(`${baseUrl}/api/auth/otp/send`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: uniqueEmail }),
+    });
+    assert.equal(otpSend.status, 200);
+    const otpSendBody = await otpSend.json();
+    assert.equal(otpSendBody.sent, true);
+    assert.match(otpSendBody.demoOtp, /^\d{6}$/);
+
+    const cooldownHit = await fetch(`${baseUrl}/api/auth/otp/send`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: uniqueEmail }),
+    });
+    assert.equal(cooldownHit.status, 429);
+
+    const badOtp = await fetch(`${baseUrl}/api/auth/otp/verify`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: uniqueEmail, otp: "000000" }),
+    });
+    assert.equal(badOtp.status, 400);
+
+    const goodOtp = await fetch(`${baseUrl}/api/auth/otp/verify`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: uniqueEmail, otp: otpSendBody.demoOtp }),
+    });
+    assert.equal(goodOtp.status, 200);
+    const goodOtpBody = await goodOtp.json();
+    assert.equal(goodOtpBody.verified, true);
+    assert.ok(goodOtpBody.verificationToken);
+
     const reg = await fetch(`${baseUrl}/api/auth/register`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name: "Test Analyst", email: uniqueEmail, password: "Password@1", role: "PRINCIPAL_OFFICER" }),
+      body: JSON.stringify({
+        name: "Test Analyst",
+        email: uniqueEmail,
+        password: "Password@1",
+        role: "PRINCIPAL_OFFICER",
+        verificationToken: goodOtpBody.verificationToken,
+      }),
     });
     assert.equal(reg.status, 201);
+    const regBody = await reg.json();
+    assert.equal(regBody.user.emailVerified, true);
+
     const dupReg = await fetch(`${baseUrl}/api/auth/register`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
