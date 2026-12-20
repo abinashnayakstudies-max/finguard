@@ -1,40 +1,350 @@
 {
-  "generatedAt": "2026-12-19T18:13:12.245915+00:00",
+  "generatedAt": "2026-12-20T06:26:18.558256+00:00",
+  "dataDisclaimer": "Synthetic PaySim-schema + simulated UPI behavioral signals (NOT real bank/NPCI data). Metrics reflect separability on synthetic data.",
   "dataset": {
-    "name": "PaySim-schema + synthetic UPI behavioral signals",
-    "totalRows": 12000,
-    "trainRows": 9000,
-    "testRows": 3000,
+    "name": "Synthetic PaySim-schema + UPI behavioral signals",
+    "totalRows": 14000,
+    "splitMethod": "chronological by monotonic timestamp_step (60% train / 20% val / 20% test)",
+    "trainRows": 8400,
+    "trainSteps": [
+      0,
+      8399
+    ],
+    "valRows": 2800,
+    "valSteps": [
+      8400,
+      11199
+    ],
+    "testRows": 2800,
+    "testSteps": [
+      11200,
+      13999
+    ],
     "fraudRatePct": 4.5
+  },
+  "thresholdTuning": {
+    "tNudge": 0.55,
+    "tHold": 0.7,
+    "strategy": "Tuned strictly on chronological validation split (t_nudge: recall>=0.95, t_hold: precision>=0.90)"
   },
   "model": {
     "engine": "hist_gradient_boosting",
     "version": "finguard-v1.0.0",
-    "prAuc": 0.9919,
-    "ruleBaselinePrAuc": 0.1651,
-    "prAucLift": 0.8268,
-    "rocAuc": 0.998,
-    "recallAt80Precision": 0.9926,
-    "ruleRecallAt80Precision": 0.0
+    "prAuc": 0.992,
+    "ruleBaselinePrAuc": 0.2339,
+    "prAucLift": 0.7581,
+    "rocAuc": 0.9978,
+    "recallAt80Precision": 0.9927,
+    "ruleRecallAt80Precision": 0.0657
+  },
+  "modelComparison": [
+    {
+      "model": "Static Rule Baseline",
+      "prAuc": 0.2339,
+      "rocAuc": 0.7937,
+      "recallAt80Precision": 0.0657,
+      "brierScore": 0.05825,
+      "modelScoringP95Ms": 0.05
+    },
+    {
+      "model": "Logistic Regression (scaled, balanced)",
+      "prAuc": 0.9875,
+      "rocAuc": 0.999,
+      "recallAt80Precision": 0.9854,
+      "brierScore": 0.00874,
+      "modelScoringP95Ms": 0.34
+    },
+    {
+      "model": "Random Forest (160 trees, balanced)",
+      "prAuc": 0.9924,
+      "rocAuc": 0.9986,
+      "recallAt80Precision": 0.9927,
+      "brierScore": 0.00249,
+      "modelScoringP95Ms": 12.23
+    },
+    {
+      "model": "Primary (hist_gradient_boosting)",
+      "prAuc": 0.992,
+      "rocAuc": 0.9978,
+      "recallAt80Precision": 0.9927,
+      "brierScore": 0.00247,
+      "modelScoringP95Ms": 7.46
+    }
+  ],
+  "paysimCoreAblation": {
+    "featuresUsed": [
+      "log_amount",
+      "amount_vs_avg_ratio",
+      "balance_drain_ratio"
+    ],
+    "prAuc": 0.4646,
+    "rocAuc": 0.9263,
+    "recallAt80Precision": 0.1241,
+    "realKagglePaysim": {
+      "status": "not_bundled",
+      "note": "The 6.3M-row Kaggle PaySim CSV is not bundled in this repo (requires Kaggle download). Re-run with `python ml-service/scripts/evaluate.py --paysim-csv <path>` to evaluate on real PaySim."
+    }
+  },
+  "leaveOneTypologyOut": {
+    "heldOutTypology": "sim_swap_takeover",
+    "excludedTrainRows": 65,
+    "testUnseenCount": 31,
+    "seenFraudRecallAtTHold": 0.9528,
+    "unseenSimSwapRecallAtTHold": 0.9677,
+    "unseenSimSwapRecallAtTNudge": 1.0,
+    "fullModelSimSwapRecallAtTHold": 1.0,
+    "lotoOverallPrAuc": 0.9923,
+    "fullModelPrAuc": 0.992
+  },
+  "calibration": {
+    "raw": {
+      "brierScore": 0.00247,
+      "ece": 0.00218,
+      "bins": [
+        {
+          "bin": "0.0-0.1",
+          "count": 2656,
+          "meanPredictedProb": 0.0005,
+          "empiricalFraudRate": 0.0008,
+          "gap": 0.0002
+        },
+        {
+          "bin": "0.1-0.2",
+          "count": 5,
+          "meanPredictedProb": 0.1426,
+          "empiricalFraudRate": 0.2,
+          "gap": 0.0574
+        },
+        {
+          "bin": "0.2-0.3",
+          "count": 1,
+          "meanPredictedProb": 0.2538,
+          "empiricalFraudRate": 1.0,
+          "gap": 0.7462
+        },
+        {
+          "bin": "0.4-0.5",
+          "count": 1,
+          "meanPredictedProb": 0.4318,
+          "empiricalFraudRate": 1.0,
+          "gap": 0.5682
+        },
+        {
+          "bin": "0.6-0.7",
+          "count": 2,
+          "meanPredictedProb": 0.6579,
+          "empiricalFraudRate": 0.0,
+          "gap": -0.6579
+        },
+        {
+          "bin": "0.7-0.8",
+          "count": 1,
+          "meanPredictedProb": 0.7763,
+          "empiricalFraudRate": 1.0,
+          "gap": 0.2237
+        },
+        {
+          "bin": "0.8-0.9",
+          "count": 3,
+          "meanPredictedProb": 0.8607,
+          "empiricalFraudRate": 0.3333,
+          "gap": -0.5274
+        },
+        {
+          "bin": "0.9-1.0",
+          "count": 131,
+          "meanPredictedProb": 0.9985,
+          "empiricalFraudRate": 0.9924,
+          "gap": -0.0062
+        }
+      ]
+    },
+    "plattSigmoidValFit": {
+      "brierScore": 0.00232,
+      "ece": 0.00232,
+      "bins": [
+        {
+          "bin": "0.0-0.1",
+          "count": 2661,
+          "meanPredictedProb": 0.0006,
+          "empiricalFraudRate": 0.0011,
+          "gap": 0.0006
+        },
+        {
+          "bin": "0.1-0.2",
+          "count": 2,
+          "meanPredictedProb": 0.1482,
+          "empiricalFraudRate": 1.0,
+          "gap": 0.8518
+        },
+        {
+          "bin": "0.3-0.4",
+          "count": 2,
+          "meanPredictedProb": 0.3297,
+          "empiricalFraudRate": 0.0,
+          "gap": -0.3297
+        },
+        {
+          "bin": "0.4-0.5",
+          "count": 1,
+          "meanPredictedProb": 0.4415,
+          "empiricalFraudRate": 1.0,
+          "gap": 0.5585
+        },
+        {
+          "bin": "0.5-0.6",
+          "count": 2,
+          "meanPredictedProb": 0.5316,
+          "empiricalFraudRate": 0.5,
+          "gap": -0.0316
+        },
+        {
+          "bin": "0.6-0.7",
+          "count": 2,
+          "meanPredictedProb": 0.6364,
+          "empiricalFraudRate": 0.5,
+          "gap": -0.1364
+        },
+        {
+          "bin": "0.8-0.9",
+          "count": 1,
+          "meanPredictedProb": 0.8254,
+          "empiricalFraudRate": 0.0,
+          "gap": -0.8254
+        },
+        {
+          "bin": "0.9-1.0",
+          "count": 129,
+          "meanPredictedProb": 0.9928,
+          "empiricalFraudRate": 1.0,
+          "gap": 0.0072
+        }
+      ]
+    }
+  },
+  "featureImportanceVsShap": [
+    {
+      "feature": "tx_velocity_1h",
+      "label": "Sender Tx Count (1h)",
+      "permutationPrAucDrop": 0.0653,
+      "meanAbsShapLogOdds": 0.1329
+    },
+    {
+      "feature": "payee_pass_through_ratio",
+      "label": "Payee Pass-Through Ratio",
+      "permutationPrAucDrop": 0.0515,
+      "meanAbsShapLogOdds": 0.3695
+    },
+    {
+      "feature": "payee_risk_prior",
+      "label": "Payee Historical Risk Prior",
+      "permutationPrAucDrop": 0.0165,
+      "meanAbsShapLogOdds": 0.1911
+    },
+    {
+      "feature": "device_account_count",
+      "label": "Accounts on Same Device",
+      "permutationPrAucDrop": 0.0153,
+      "meanAbsShapLogOdds": 0.2325
+    },
+    {
+      "feature": "geo_velocity_kmh",
+      "label": "Impossible-Travel Speed (km/h)",
+      "permutationPrAucDrop": 0.0089,
+      "meanAbsShapLogOdds": 0.0751
+    },
+    {
+      "feature": "amount_vs_avg_ratio",
+      "label": "Amount / 30d Avg Ratio",
+      "permutationPrAucDrop": 0.002,
+      "meanAbsShapLogOdds": 0.0047
+    },
+    {
+      "feature": "payee_fan_in_1h",
+      "label": "Payee Inbound Senders (1h)",
+      "permutationPrAucDrop": 0.0007,
+      "meanAbsShapLogOdds": 0.1741
+    },
+    {
+      "feature": "log_amount",
+      "label": "Transaction Amount (log \u20b9)",
+      "permutationPrAucDrop": 0.0003,
+      "meanAbsShapLogOdds": 0.0281
+    }
+  ],
+  "misleadingExplanationExample": {
+    "caseType": "false_positive",
+    "typology": "legit_hard_negative",
+    "trueLabel": 0,
+    "predictedProb": 0.8932,
+    "topAttributions": [
+      {
+        "feature": "device_account_count",
+        "label": "Accounts on Same Device",
+        "value": 2.0,
+        "contribution": 6.4232,
+        "direction": "increases_risk"
+      },
+      {
+        "feature": "payee_pass_through_ratio",
+        "label": "Payee Pass-Through Ratio",
+        "value": 0.637,
+        "contribution": 6.3669,
+        "direction": "increases_risk"
+      },
+      {
+        "feature": "payee_risk_prior",
+        "label": "Payee Historical Risk Prior",
+        "value": 0.409,
+        "contribution": 5.3815,
+        "direction": "increases_risk"
+      }
+    ],
+    "lesson": "Legitimate merchant/hard-negative traffic can mimic mule signals (high pass-through/fan-in); SHAP faithfully explains *why* the model worried, not whether the user is truly guilty."
   },
   "latency": {
-    "mlP50Ms": 3.46,
-    "mlP95Ms": 4.43,
+    "mlP50Ms": 4.93,
+    "mlP95Ms": 7.46,
+    "endToEndWithShapP50Ms": 16.36,
+    "endToEndWithShapP95Ms": 63.14,
     "targetSlaMs": 35.0,
-    "agentP95MsTarget": 1450.0
+    "note": "mlP95Ms = pure model.predict_proba scoring; endToEndWithShapP95Ms includes SHAP + counterfactuals (in-process, excl. HTTP network hop)."
   },
   "routing": {
-    "allowRatePct": 95.43,
-    "nudgeRatePct": 0.13,
-    "holdEscalationRatePct": 4.43,
-    "naiveBlockFalsePositives": 5,
-    "tier3HoldFalsePositives": 1,
-    "falsePositiveDropPct": 80.0
+    "tNudge": 0.55,
+    "tHold": 0.7,
+    "allowRatePct": 95.11,
+    "nudgeRatePct": 0.07,
+    "holdEscalationRatePct": 4.82,
+    "confusionCounts": {
+      "totalTest": 2800,
+      "testFraud": 137,
+      "testLegit": 2663,
+      "allowCount": 2663,
+      "nudgeCount": 2,
+      "holdCount": 135,
+      "holdTruePositives": 132,
+      "holdFalsePositives": 3,
+      "nudgeTruePositives": 0,
+      "nudgeFalsePositives": 2,
+      "missedFraudAllowed": 5,
+      "escalationRatePct": 4.82
+    }
   },
   "rag": {
-    "evalQueries": 10,
+    "evalQueriesTotal": 40,
+    "answerableQueries": 32,
+    "unanswerableQueries": 8,
+    "hitRateAt1": 1.0,
     "hitRateAt3": 1.0,
-    "meanFaithfulness": 0.9402,
+    "mrrAt3": 1.0,
+    "faithfulnessMethod": "lexical_token_overlap",
+    "meanFaithfulness": 0.9369,
+    "abstentionThreshold": 0.56,
+    "unanswerableAbstentionRate": 1.0,
+    "answerableFalseAbstentionRate": 0.0,
+    "meanAnswerableTopScore": 0.6831,
+    "meanUnanswerableTopScore": 0.4723,
     "corpusChunks": 18,
     "backend": "local_hybrid_bm25_tfidf"
   },

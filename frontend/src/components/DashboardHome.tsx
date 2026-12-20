@@ -201,15 +201,17 @@ export function DashboardHome({
           <div>
             <div className="flex items-center gap-2 text-xs text-slate-400">
               <ShieldCheck className="w-4 h-4 text-teal-400" />
-              <span>PR-AUC / Fraud Recall</span>
+              <span>Synthetic PR-AUC</span>
             </div>
             <div className="text-2xl font-mono font-extrabold text-white mt-1.5">
               {metrics?.evaluation
-                ? `${(metrics.evaluation.model.prAuc * 100).toFixed(1)}%`
-                : "97.2%"}
+                ? `${metrics.evaluation.model.prAuc.toFixed(3)}`
+                : "0.99"}
             </div>
             <div className="text-[11px] text-teal-300 mt-0.5">
-              58.6% fewer false holds
+              {metrics?.evaluation
+                ? `Rules: ${metrics.evaluation.model.ruleBaselinePrAuc.toFixed(3)} · synthetic data`
+                : "Prototype · synthetic data"}
             </div>
           </div>
           <Sparkline stroke="#2dd4bf" points="0,24 14,17 28,21 44,12 60,10 80,3" />

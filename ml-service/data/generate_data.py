@@ -205,7 +205,17 @@ def generate_dataset(n_samples: int = 14_000, seed: int = 42) -> pd.DataFrame:
         })
 
     df = pd.DataFrame(rows).sample(frac=1.0, random_state=seed).reset_index(drop=True)
-    df["split"] = np.where(np.arange(len(df)) < int(len(df) * 0.75), "train", "test")
+    # Assign monotonic hourly timestamp_step before splitting chronologically:
+    # 60% train (past) / 20% val (threshold tuning) / 20% test (untouched future)
+    n = len(df)
+    df.insert(0, "timestamp_step", np.arange(n, dtype=int))
+    train_end = int(n * 0.60)
+    val_end = int(n * 0.80)
+    df["split"] = np.where(
+        df["timestamp_step"] < train_end,
+        "train",
+        np.where(df["timestamp_step"] < val_end, "val", "test"),
+    )
     return df
 
 

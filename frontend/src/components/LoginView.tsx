@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import { CheckCircle2, Eye, EyeOff, MailCheck, ShieldCheck, UserCheck } from "lucide-react";
-import { loginUser, registerUser, sendEmailOtp, verifyEmailOtp } from "../api";
+import { CheckCircle2, Eye, EyeOff, Loader2, MailCheck, ShieldCheck, UserCheck } from "lucide-react";
+import { fetchHealth, loginUser, registerUser, sendEmailOtp, verifyEmailOtp } from "../api";
 import { AuthUser, UserRole } from "../types";
 
 interface Props {
@@ -16,7 +16,29 @@ export function LoginView({ onAuthenticated }: Props) {
   const [showPw, setShowPw] = useState(false);
   const [loading, setLoading] = useState(false);
   const [wakingServer, setWakingServer] = useState(false);
+  const [backendStatus, setBackendStatus] = useState<"checking" | "ready" | "sleeping">("checking");
   const [error, setError] = useState<string | null>(null);
+
+  // Ping /api/health on first screen so visitors immediately see Render free-tier cold start status
+  useEffect(() => {
+    let active = true;
+    const slowTimer = setTimeout(() => {
+      if (active) setBackendStatus("sleeping");
+    }, 2500);
+    fetchHealth()
+      .then((h) => {
+        if (!active) return;
+        clearTimeout(slowTimer);
+        setBackendStatus(h?.status === "ok" ? "ready" : "sleeping");
+      })
+      .catch(() => {
+        if (active) setBackendStatus("sleeping");
+      });
+    return () => {
+      active = false;
+      clearTimeout(slowTimer);
+    };
+  }, []);
 
   // 2-step Gmail / Email OTP verification state for Create account
   const [otpSent, setOtpSent] = useState(false);
@@ -150,20 +172,43 @@ export function LoginView({ onAuthenticated }: Props) {
           <h1 className="text-3xl font-extrabold text-white tracking-tight">
             {mode === "login" ? "Sign in" : "Create account"}
           </h1>
-          <p className="text-xs text-slate-300 mt-2 mb-6">
-            {mode === "login" ? "Don't have an account? " : "Already have an account? "}
-            <button
-              type="button"
-              onClick={() => {
-                setMode((m) => (m === "login" ? "register" : "login"));
-                setError(null);
-                resetOtpState();
-              }}
-              className="text-cyan-300 hover:text-cyan-200 underline underline-offset-2 font-medium cursor-pointer"
+          <div className="mt-2 mb-4 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-300">
+            <p>
+              {mode === "login" ? "Don't have an account? " : "Already have an account? "}
+              <button
+                type="button"
+                onClick={() => {
+                  setMode((m) => (m === "login" ? "register" : "login"));
+                  setError(null);
+                  resetOtpState();
+                }}
+                className="text-cyan-300 hover:text-cyan-200 underline underline-offset-2 font-medium cursor-pointer"
+              >
+                {mode === "login" ? "Create now" : "Sign in"}
+              </button>
+            </p>
+            <span
+              className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-mono border ${
+                backendStatus === "ready"
+                  ? "bg-emerald-500/10 text-emerald-300 border-emerald-500/30"
+                  : backendStatus === "sleeping"
+                  ? "bg-amber-500/10 text-amber-300 border-amber-500/30"
+                  : "bg-slate-800 text-slate-300 border-slate-700"
+              }`}
             >
-              {mode === "login" ? "Create now" : "Sign in"}
-            </button>
-          </p>
+              {backendStatus === "ready" ? (
+                <>
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+                  Backend ready
+                </>
+              ) : (
+                <>
+                  <Loader2 className="w-2.5 h-2.5 animate-spin" />
+                  {backendStatus === "sleeping" ? "Waking server (~30s)..." : "Connecting..."}
+                </>
+              )}
+            </span>
+          </div>
 
           <form onSubmit={handleSubmit} className="space-y-4">
             <label className="block space-y-1.5">

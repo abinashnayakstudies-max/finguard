@@ -220,12 +220,20 @@ export interface AuditEntry {
 export interface MetricsResponse {
   evaluation: {
     generatedAt: string;
+    dataDisclaimer?: string;
     dataset: {
       name: string;
       totalRows: number;
+      splitMethod?: string;
       trainRows: number;
+      valRows?: number;
       testRows: number;
       fraudRatePct: number;
+    };
+    thresholdTuning?: {
+      tNudge: number;
+      tHold: number;
+      strategy: string;
     };
     model: {
       engine: string;
@@ -237,24 +245,119 @@ export interface MetricsResponse {
       recallAt80Precision: number;
       ruleRecallAt80Precision: number;
     };
+    modelComparison?: Array<{
+      model: string;
+      prAuc: number;
+      rocAuc: number;
+      recallAt80Precision: number;
+      brierScore: number;
+      modelScoringP95Ms: number;
+    }>;
+    paysimCoreAblation?: {
+      featuresUsed: string[];
+      prAuc: number;
+      rocAuc: number;
+      recallAt80Precision: number;
+      realKagglePaysim?: {
+        status: string;
+        note?: string;
+      };
+    };
+    leaveOneTypologyOut?: {
+      heldOutTypology: string;
+      excludedTrainRows: number;
+      testUnseenCount: number;
+      seenFraudRecallAtTHold: number;
+      unseenSimSwapRecallAtTHold: number;
+      unseenSimSwapRecallAtTNudge: number;
+      fullModelSimSwapRecallAtTHold: number;
+      lotoOverallPrAuc: number;
+      fullModelPrAuc: number;
+    };
+    calibration?: {
+      raw: {
+        brierScore: number;
+        ece: number;
+        bins: Array<{
+          bin: string;
+          count: number;
+          meanPredictedProb: number;
+          empiricalFraudRate: number;
+          gap: number;
+        }>;
+      };
+      plattSigmoidValFit: {
+        brierScore: number;
+        ece: number;
+        bins: Array<{
+          bin: string;
+          count: number;
+          meanPredictedProb: number;
+          empiricalFraudRate: number;
+          gap: number;
+        }>;
+      };
+    };
+    featureImportanceVsShap?: Array<{
+      feature: string;
+      label: string;
+      permutationPrAucDrop: number;
+      meanAbsShapLogOdds: number;
+    }>;
+    misleadingExplanationExample?: {
+      caseType: string;
+      typology: string;
+      trueLabel: number;
+      predictedProb: number;
+      topAttributions: Array<{
+        feature: string;
+        label: string;
+        value: number;
+        contribution: number;
+        direction: string;
+      }>;
+      lesson: string;
+    };
     latency: {
       mlP50Ms: number;
       mlP95Ms: number;
+      endToEndWithShapP50Ms?: number;
+      endToEndWithShapP95Ms?: number;
       targetSlaMs: number;
-      agentP95MsTarget: number;
+      note?: string;
     };
     routing: {
+      tNudge?: number;
+      tHold?: number;
       allowRatePct: number;
       nudgeRatePct: number;
       holdEscalationRatePct: number;
-      naiveBlockFalsePositives: number;
-      tier3HoldFalsePositives: number;
-      falsePositiveDropPct: number;
+      confusionCounts?: {
+        totalTest: number;
+        testFraud: number;
+        testLegit: number;
+        allowCount: number;
+        nudgeCount: number;
+        holdCount: number;
+        holdTruePositives: number;
+        holdFalsePositives: number;
+        nudgeTruePositives: number;
+        nudgeFalsePositives: number;
+        missedFraudAllowed: number;
+        escalationRatePct: number;
+      };
     };
     rag: {
-      evalQueries: number;
+      evalQueriesTotal?: number;
+      answerableQueries?: number;
+      unanswerableQueries?: number;
+      hitRateAt1?: number;
       hitRateAt3: number;
+      mrrAt3?: number;
+      faithfulnessMethod?: string;
       meanFaithfulness: number;
+      unanswerableAbstentionRate?: number;
+      answerableFalseAbstentionRate?: number;
       corpusChunks: number;
       backend: string;
     };

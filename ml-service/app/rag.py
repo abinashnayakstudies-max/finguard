@@ -176,73 +176,138 @@ class HybridPolicyRAG:
         return round(min(1.0, max(0.0, overlap)), 4)
 
 
-def evaluate_rag_benchmark(rag: HybridPolicyRAG) -> Dict:
-    """Evaluate Hit@3 rate and reference-claim faithfulness on canonical BFSI queries."""
-    eval_set: List[Tuple[str, str, str]] = [
-        (
-            "Can an AI agent permanently freeze a bank account without human review?",
-            "rbi_fraud_risk_management_2024.md",
-            "No automated model or AI agent may execute a permanent account freeze without review and sign-off by an authorized human officer; only reversible interim holds are allowed.",
-        ),
-        (
-            "What are the 2-hop mule network fan-in and pass-through ratio signals?",
-            "npci_upi_mule_account_guidelines.md",
-            "Mule typologies include high inbound sender fan-in, rapid pass-through ratio above 0.85 within 30 minutes, shared device fingerprints, and 2-hop fund layering graphs.",
-        ),
-        (
-            "How many working days do we have to file an FIU-IND STR?",
-            "fiu_ind_str_reporting_rules.md",
-            "A Reporting Entity shall furnish a Suspicious Transaction Report STR to FIU-IND within 7 working days of arriving at reasonable grounds of suspicion.",
-        ),
-        (
-            "How should PII like Aadhaar PAN and VPA be redacted before LLM calls?",
-            "dpdp_act_pii_redaction_guidelines.md",
-            "Direct identifiers including UPI VPAs, mobile numbers, bank accounts, Aadhaar, and PAN must be replaced with deterministic pseudonyms like [VPA_01] before leaving the bank boundary.",
-        ),
-        (
-            "What controls are required after a recent SIM swap or device change?",
-            "rbi_digital_payment_security_2021.md",
-            "After a recent SIM swap, device fingerprint change, or screen-share overlay, REs enforce dynamic velocity caps, monitoring, or cooling-off periods before high-value transfers.",
-        ),
-        (
-            "How should structuring just below 10000 25000 50000 thresholds be detected?",
-            "npci_upi_mule_account_guidelines.md",
-            "Repeated UPI transfers clustered below 10,000, 25,000, or 50,000 thresholds within 10-60 minutes indicate structuring and must be aggregated across linked VPAs.",
-        ),
-        (
-            "What does RBI require for SHAP explainability and PSI drift monitoring?",
-            "rbi_fraud_risk_management_2024.md",
-            "Fraud models require periodic validation, population drift monitoring using PSI or KS statistics, and immutable evidence of SHAP feature attributions and analyst decisions.",
-        ),
-        (
-            "Can a customer warning mention that an STR will be filed (tipping off)?",
-            "fiu_ind_str_reporting_rules.md",
-            "Employees and automated nudges must never inform a suspected account holder that an STR has been filed or contemplated; warnings describe generic scam verification risk only.",
-        ),
-        (
-            "What is the 3-tier Allow 30-second bilingual nudge and Hold framework?",
-            "npci_upi_mule_account_guidelines.md",
-            "Tiered interventions include Allow for low-risk flows, 30-second bilingual warning nudges for medium-risk patterns, and temporary hold with analyst triage for high-risk events.",
-        ),
-        (
-            "What is customer zero liability for unauthorized electronic transactions?",
-            "rbi_digital_payment_security_2021.md",
-            "Customers have zero liability for unauthorized electronic transactions from third-party breaches reported within 3 working days with timestamped dispute acknowledgement.",
-        ),
+def evaluate_rag_benchmark(rag: HybridPolicyRAG, abstention_threshold: float = 0.56) -> Dict:
+    """Evaluate 40 queries: 32 answerable across all 5 policies + 8 unanswerable out-of-corpus.
+
+    Faithfulness here is explicitly **lexical token overlap** (fast, deterministic baseline),
+    NOT semantic/NLI entailment. See README for the NLI / LLM-as-a-judge upgrade path.
+    """
+    answerable: List[Tuple[str, str, str]] = [
+        # rbi_fraud_risk_management_2024.md (7)
+        ("Can an AI agent permanently freeze a bank account without human review?", "rbi_fraud_risk_management_2024.md",
+         "No automated scoring engine or AI agent may unilaterally execute a permanent account freeze without review and sign-off by an authorized human officer."),
+        ("What does RBI require for SHAP explainability and PSI drift monitoring?", "rbi_fraud_risk_management_2024.md",
+         "Fraud models require periodic validation, out-of-time backtesting, population drift monitoring using PSI or KS statistics, and retained SHAP attributions."),
+        ("What are Early Warning Signals EWS under RBI 2024 directions?", "rbi_fraud_risk_management_2024.md",
+         "EWS cover rapid pass-through credits and debits, structuring just below reporting thresholds, dormant balance spikes, and multi-account fan-in or fan-out behavior."),
+        ("Do automated model alerts need supporting factors for reviewing officers?", "rbi_fraud_risk_management_2024.md",
+         "Yes, alerts generated by automated models must include interpretable supporting factors for reviewing officers."),
+        ("Are reversible interim holds allowed before human sign-off?", "rbi_fraud_risk_management_2024.md",
+         "Automated systems may apply only reversible interim holds pending timely review by an authorized human officer."),
+        ("What natural justice steps apply before permanent blacklisting or debit freeze?", "rbi_fraud_risk_management_2024.md",
+         "Institutions must follow documented internal escalation, record proportionate evidence, notify customers where legally permissible, and preserve remediation for false positives."),
+        ("What model evidence must be retained for every fraud alert?", "rbi_fraud_risk_management_2024.md",
+         "Every model-driven alert must retain immutable evidence of input features, feature attributions such as SHAP, model version, and timestamped analyst decisions."),
+        # npci_upi_mule_account_guidelines.md (7)
+        ("What are the 2-hop mule network fan-in and pass-through ratio signals?", "npci_upi_mule_account_guidelines.md",
+         "Mule typologies include high inbound sender fan-in, pass-through ratio above 0.85 within 30 minutes, shared device fingerprints, and 2-hop fund-layering graphs."),
+        ("How should structuring just below 10000 25000 50000 thresholds be detected?", "npci_upi_mule_account_guidelines.md",
+         "Repeated UPI transfers clustered below 10,000, 25,000, or 50,000 thresholds within 10 to 60 minutes must be aggregated across linked VPAs."),
+        ("What is the 3-tier Allow 30-second bilingual nudge and Hold framework?", "npci_upi_mule_account_guidelines.md",
+         "Tiered interventions include Allow for low-risk flows, 30-second bilingual warning nudges for medium-risk patterns, and temporary hold with analyst triage for high-risk events."),
+        ("What warnings are needed for dynamic QR phishing and collect requests?", "npci_upi_mule_account_guidelines.md",
+         "First-time collect requests, spoofed merchant handles, screen-share sessions, and phishing QR scans require prominent warnings in English and vernacular languages including Hindi."),
+        ("Should Hindi warnings be shown before UPI PIN authorization?", "npci_upi_mule_account_guidelines.md",
+         "Prominent customer-facing warnings in English and Hindi are required prior to UPI PIN authorization for suspicious requests."),
+        ("What pass-through ratio indicates rapid onward dispersal in a mule account?", "npci_upi_mule_account_guidelines.md",
+         "A pass-through ratio greater than 0.85 within 30 minutes signals rapid onward dispersal typical of mule accounts."),
+        ("Why aggregate structuring across linked VPAs instead of single transactions?", "npci_upi_mule_account_guidelines.md",
+         "Structuring signals must be aggregated across linked VPAs rather than scored in isolation to detect threshold evasion."),
+        # rbi_digital_payment_security_2021.md (6)
+        ("What controls are required after a recent SIM swap or device change?", "rbi_digital_payment_security_2021.md",
+         "After a recent SIM swap, device fingerprint change, or screen-share overlay, REs enforce dynamic velocity caps, monitoring, or cooling-off periods."),
+        ("What is customer zero liability for unauthorized electronic transactions?", "rbi_digital_payment_security_2021.md",
+         "Customers have zero liability for unauthorized electronic transactions caused by third-party breaches reported within 3 working days."),
+        ("Must instant payments be scored before irrevocable settlement?", "rbi_digital_payment_security_2021.md",
+         "Regulated Entities shall deploy continuous risk-based transaction monitoring engines scoring instant payment flows prior to irrevocable settlement."),
+        ("What friction applies to first-time payees between 00:00 and 05:00 IST?", "rbi_digital_payment_security_2021.md",
+         "Transactions to newly added or first-time payees above baseline during 00:00 to 05:00 IST should trigger warning prompts with a clear abort path."),
+        ("Can customers abort flagged high-risk payments without penalty?", "rbi_digital_payment_security_2021.md",
+         "Warning prompts must explain scam risk and allow customers a clear abort path without financial penalty."),
+        ("How should dispute acknowledgements be logged under RBI 2021 controls?", "rbi_digital_payment_security_2021.md",
+         "REs must maintain a frictionless dispute-reporting and acknowledgement loop with timestamped audit logs."),
+        # fiu_ind_str_reporting_rules.md (6)
+        ("How many working days do we have to file an FIU-IND STR?", "fiu_ind_str_reporting_rules.md",
+         "A Reporting Entity shall furnish a Suspicious Transaction Report STR to FIU-IND within 7 working days of arriving at reasonable grounds of suspicion."),
+        ("Can a customer warning mention that an STR will be filed (tipping off)?", "fiu_ind_str_reporting_rules.md",
+         "Employees, analysts, and automated nudges must never inform a suspected account holder that an STR has been filed or is contemplated."),
+        ("What minimum evidentiary payload is required for an STR export dossier?", "fiu_ind_str_reporting_rules.md",
+         "Each STR dossier must contain unique case identifier, masked subject references, transaction trail, velocity metrics, network linkage summary, indicators, cited basis, and approving officer metadata."),
+        ("What are customer warnings allowed to mention instead of STR details?", "fiu_ind_str_reporting_rules.md",
+         "Customer-facing warnings must describe generic scam or verification risk only and never mention STR filing."),
+        ("When is an STR triggered under PMLA Rule 7?", "fiu_ind_str_reporting_rules.md",
+         "STR filing applies when a transaction or series of integrally connected transactions exhibits reasonable grounds of suspicion such as proceeds of crime, layering, or mule aggregation."),
+        ("Must approving Principal Officer metadata be stored in STR exports?", "fiu_ind_str_reporting_rules.md",
+         "Yes, each STR dossier must retain approving Principal Officer or analyst metadata along with chronological transaction trails."),
+        # dpdp_act_pii_redaction_guidelines.md (6)
+        ("How should PII like Aadhaar PAN and VPA be redacted before LLM calls?", "dpdp_act_pii_redaction_guidelines.md",
+         "Direct identifiers including UPI VPAs, mobile numbers, bank accounts, Aadhaar, and PAN must be replaced with deterministic pseudonyms like [VPA_01] before exiting the bank boundary."),
+        ("What pseudonym tokens replace sensitive entities at the redaction gateway?", "dpdp_act_pii_redaction_guidelines.md",
+         "Deterministic pseudonyms include [VPA_01], [PHONE_01], [ACCT_01], [AADHAAR_01], [PAN_01], and [NAME_01]."),
+        ("Can raw customer personal data enter exported analytical summaries or prompt traces?", "dpdp_act_pii_redaction_guidelines.md",
+         "Raw PII must never enter prompt traces or exported analytical summaries; counts and categories of masked tokens must be logged."),
+        ("What data minimization principle applies to external inference APIs?", "dpdp_act_pii_redaction_guidelines.md",
+         "Personal data processed for fraud triage may be shared with external inference APIs only after irreversible or vault-tokenized redaction."),
+        ("Should redacted agent reasoning traces be kept for regulatory inspection?", "dpdp_act_pii_redaction_guidelines.md",
+         "Redacted reasoning traces, tool call inputs/outputs, and citation verification scores shall be retained in append-only audit storage without exposing unmasked PII."),
+        ("Which direct identifiers must be redacted under DPDP Section 6 and 8?", "dpdp_act_pii_redaction_guidelines.md",
+         "Direct identifiers include full names, UPI VPAs, mobile numbers, bank account numbers, Aadhaar numbers, PAN numbers, and email addresses."),
     ]
-    hits = 0
+
+    unanswerable: List[str] = [
+        "What is the US IRS 401k contribution limit for employees over age 50?",
+        "How do I calculate Ethereum Layer-2 rollup gas fees in gwei?",
+        "What is Air India's international checked baggage weight allowance?",
+        "Give me the exact SWIFT MT103 correspondent bank fee schedule for Germany.",
+        "What color must cookie consent reject buttons be under California CCPA?",
+        "What is the capital gain tax rate on residential property in Japan?",
+        "How many grams of protein are recommended for marathon recovery?",
+        "Which Kubernetes CNI plugin supports BGP peering with AWS Transit Gateway?",
+    ]
+
+    hit1 = 0
+    hit3 = 0
+    rr_sum = 0.0
     faithfulness_scores = []
-    for query, expected_file, expected_claim in eval_set:
+    answerable_top_scores = []
+    for query, expected_file, expected_claim in answerable:
         res = rag.search(query, top_k=3)
         retrieved_files = [r["sourceFile"] for r in res["results"]]
+        answerable_top_scores.append(res["results"][0]["rerankScore"])
+        if retrieved_files and retrieved_files[0] == expected_file:
+            hit1 += 1
         if expected_file in retrieved_files:
-            hits += 1
+            hit3 += 1
+            rank = retrieved_files.index(expected_file) + 1
+            rr_sum += 1.0 / rank
         faithfulness_scores.append(rag.verify_faithfulness(expected_claim, res["results"]))
 
+    unans_top_scores = []
+    abstained_correct = 0
+    for uq in unanswerable:
+        res = rag.search(uq, top_k=3)
+        top_s = res["results"][0]["rerankScore"]
+        unans_top_scores.append(top_s)
+        if top_s < abstention_threshold:
+            abstained_correct += 1
+
+    # False abstentions on answerable queries at the same threshold
+    false_abstentions = sum(1 for s in answerable_top_scores if s < abstention_threshold)
+
     return {
-        "evalQueries": len(eval_set),
-        "hitRateAt3": round(hits / len(eval_set), 4),
+        "evalQueriesTotal": len(answerable) + len(unanswerable),
+        "answerableQueries": len(answerable),
+        "unanswerableQueries": len(unanswerable),
+        "hitRateAt1": round(hit1 / len(answerable), 4),
+        "hitRateAt3": round(hit3 / len(answerable), 4),
+        "mrrAt3": round(rr_sum / len(answerable), 4),
+        "faithfulnessMethod": "lexical_token_overlap",
         "meanFaithfulness": round(float(np.mean(faithfulness_scores)), 4),
+        "abstentionThreshold": abstention_threshold,
+        "unanswerableAbstentionRate": round(abstained_correct / len(unanswerable), 4),
+        "answerableFalseAbstentionRate": round(false_abstentions / len(answerable), 4),
+        "meanAnswerableTopScore": round(float(np.mean(answerable_top_scores)), 4),
+        "meanUnanswerableTopScore": round(float(np.mean(unans_top_scores)), 4),
         "corpusChunks": len(rag.chunks),
         "backend": rag.backend,
     }

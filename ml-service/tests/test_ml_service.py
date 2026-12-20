@@ -191,5 +191,11 @@ def test_saved_evaluation_metrics_contract():
     m = get_metrics()
     assert m["model"]["prAuc"] > m["model"]["ruleBaselinePrAuc"]
     assert m["latency"]["mlP95Ms"] < m["latency"]["targetSlaMs"]
-    assert m["routing"]["falsePositiveDropPct"] > 0.0
+    assert m["latency"]["endToEndWithShapP95Ms"] > m["latency"]["mlP95Ms"]
+    assert m["routing"]["confusionCounts"]["totalTest"] > 0
+    assert m["calibration"]["raw"]["brierScore"] >= 0.0
+    assert m["rag"]["evalQueriesTotal"] == 40
+    assert m["rag"]["faithfulnessMethod"] == "lexical_token_overlap"
     assert m["rag"]["hitRateAt3"] >= 0.9
+    assert len(m["modelComparison"]) >= 4
+    assert m["misleadingExplanationExample"] is not None

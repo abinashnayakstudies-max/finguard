@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Activity, BarChart3, CheckCircle2, RefreshCw } from "lucide-react";
+import { Activity, AlertTriangle, BarChart3, CheckCircle2, Info, RefreshCw } from "lucide-react";
 import { fetchMetrics } from "../api";
 import { MetricsResponse } from "../types";
 
@@ -27,44 +27,58 @@ export function MetricsView() {
   const ev = data?.evaluation;
   const live = data?.liveSession;
   const drift = data?.drift;
+  const rawBins = ev?.calibration?.raw.bins ?? [];
+  const plattBins = ev?.calibration?.plattSigmoidValFit.bins ?? [];
 
   const cards = ev
     ? [
         {
-          label: "PR-AUC vs Rule Baseline",
-          value: ev.model.prAuc.toFixed(4),
-          sub: `Rule baseline: ${ev.model.ruleBaselinePrAuc.toFixed(4)} (+${ev.model.prAucLift.toFixed(3)})`,
-          accent: "text-teal-300",
-        },
-        {
-          label: "Recall @ 80% Precision",
-          value: `${(ev.model.recallAt80Precision * 100).toFixed(1)}%`,
-          sub: `Rule baseline: ${(ev.model.ruleRecallAt80Precision * 100).toFixed(1)}%`,
-          accent: "text-cyan-300",
-        },
-        {
-          label: "ML p50 / p95 Latency",
+          label: "Model Scoring p50 / p95",
           value: `${ev.latency.mlP50Ms} / ${ev.latency.mlP95Ms} ms`,
-          sub: `SLA target: <${ev.latency.targetSlaMs} ms`,
+          sub: ev.latency.endToEndWithShapP95Ms
+            ? `End-to-end w/ SHAP p95: ${ev.latency.endToEndWithShapP95Ms} ms`
+            : `Pure predict_proba SLA <${ev.latency.targetSlaMs} ms`,
           accent: "text-emerald-300",
         },
         {
-          label: "RAG Hit@3 / Faithfulness",
-          value: `${(ev.rag.hitRateAt3 * 100).toFixed(0)}% / ${(ev.rag.meanFaithfulness * 100).toFixed(1)}%`,
-          sub: `${ev.rag.corpusChunks} clauses · ${ev.rag.evalQueries} eval queries`,
+          label: "Val-Tuned 3-Tier Thresholds",
+          value: ev.thresholdTuning
+            ? `${ev.thresholdTuning.tNudge} / ${ev.thresholdTuning.tHold}`
+            : "0.35 / 0.72",
+          sub: `Tuned on val split (${ev.dataset.valRows ?? 0} rows) · untouched test`,
+          accent: "text-cyan-300",
+        },
+        {
+          label: "Synthetic PR-AUC (vs Rules)",
+          value: ev.model.prAuc.toFixed(4),
+          sub: `Static rules: ${ev.model.ruleBaselinePrAuc.toFixed(4)} · synthetic data`,
           accent: "text-teal-300",
         },
         {
-          label: "3-Tier False-Positive Drop",
-          value: `${ev.routing.falsePositiveDropPct}%`,
-          sub: `${ev.routing.naiveBlockFalsePositives} → ${ev.routing.tier3HoldFalsePositives} holds`,
+          label: "Test Hold Confusion (Raw)",
+          value: ev.routing.confusionCounts
+            ? `${ev.routing.confusionCounts.holdTruePositives} TP / ${ev.routing.confusionCounts.holdFalsePositives} FP`
+            : `${ev.routing.holdEscalationRatePct}% hold`,
+          sub: ev.routing.confusionCounts
+            ? `Out of ${ev.routing.confusionCounts.testFraud} fraud & ${ev.routing.confusionCounts.testLegit} legit`
+            : "Chronological test split",
           accent: "text-amber-300",
         },
         {
-          label: "Agent Escalation Rate",
-          value: `${ev.routing.holdEscalationRatePct}%`,
-          sub: `Tool-call success: ${(ev.agent.toolCallSuccessRate * 100).toFixed(0)}%`,
+          label: "Zero-Shot Unseen SIM-Swap",
+          value: ev.leaveOneTypologyOut
+            ? `${(ev.leaveOneTypologyOut.unseenSimSwapRecallAtTHold * 100).toFixed(1)}%`
+            : "—",
+          sub: ev.leaveOneTypologyOut
+            ? `Full model: ${(ev.leaveOneTypologyOut.fullModelSimSwapRecallAtTHold * 100).toFixed(1)}% · seen: ${(ev.leaveOneTypologyOut.seenFraudRecallAtTHold * 100).toFixed(1)}%`
+            : "Leave-one-typology-out",
           accent: "text-rose-300",
+        },
+        {
+          label: `RAG (${ev.rag.evalQueriesTotal ?? 40} Queries)`,
+          value: `${(ev.rag.hitRateAt3 * 100).toFixed(0)}% Hit@3`,
+          sub: `Lexical faith: ${(ev.rag.meanFaithfulness * 100).toFixed(1)}% · Abstain: ${((ev.rag.unanswerableAbstentionRate ?? 0) * 100).toFixed(0)}%`,
+          accent: "text-teal-300",
         },
       ]
     : [];
@@ -75,12 +89,12 @@ export function MetricsView() {
         <div>
           <h2 className="text-lg font-bold text-white flex items-center gap-2">
             <BarChart3 className="w-5 h-5 text-teal-300" />
-            Benchmark Results &amp; Drift Monitor
+            Benchmark Evaluation, Calibration &amp; Drift Monitor
           </h2>
           <p className="text-xs text-slate-400">
-            Reproducible metrics from{" "}
+            Reproducible evaluation from{" "}
             <span className="font-mono text-slate-300">ml-service/artifacts/metrics.json</span>
-            {ev ? ` · ${ev.dataset.totalRows.toLocaleString()} rows · ${ev.model.engine}` : ""}
+            {ev ? ` · ${ev.dataset.splitMethod ?? "chronological split"}` : ""}
           </p>
         </div>
         <button
@@ -92,19 +106,185 @@ export function MetricsView() {
         </button>
       </div>
 
-      {/* Results We Report Grid */}
+      {/* Honest Data Disclaimer */}
+      <div className="rounded-xl bg-amber-500/10 border border-amber-500/30 px-4 py-3 flex items-start gap-2.5 text-xs text-amber-100">
+        <Info className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" />
+        <span>
+          <strong>Synthetic Prototype Disclaimer:</strong> All metrics below reflect separability on{" "}
+          <strong>synthetic PaySim-schema + simulated UPI behavioral signals</strong> (not real bank/NPCI data).
+          Never read high synthetic PR-AUC as real-world fraud detection accuracy.
+        </span>
+      </div>
+
+      {/* Summary Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
         {cards.map((c) => (
-          <div
-            key={c.label}
-            className="bg-[#0c1728]/90 border border-[#1b2c46] rounded-2xl p-5"
-          >
-            <div className="text-xs uppercase tracking-wider text-slate-400">{c.label}</div>
-            <div className={`text-2xl font-mono font-extrabold mt-2 ${c.accent}`}>{c.value}</div>
-            <div className="text-xs text-slate-400 mt-1">{c.sub}</div>
+          <div key={c.label} className="bg-[#0c1728]/90 border border-[#1b2c46] rounded-2xl p-4">
+            <div className="text-[11px] uppercase tracking-wider text-slate-400">{c.label}</div>
+            <div className={`text-xl font-mono font-extrabold mt-1.5 ${c.accent}`}>{c.value}</div>
+            <div className="text-[11px] text-slate-400 mt-1">{c.sub}</div>
           </div>
         ))}
       </div>
+
+      {/* Model Comparison Table */}
+      {ev?.modelComparison && (
+        <div className="bg-[#0c1728]/90 border border-[#1b2c46] rounded-2xl p-5 overflow-hidden">
+          <h3 className="text-sm font-bold text-white mb-3">
+            Model Comparison (Chronological Held-Out Test Split)
+          </h3>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead>
+                <tr className="border-b border-[#1b2c46] text-[10px] uppercase tracking-wider text-slate-400">
+                  <th className="py-2 pr-4">Model</th>
+                  <th className="py-2 pr-4">PR-AUC</th>
+                  <th className="py-2 pr-4">ROC-AUC</th>
+                  <th className="py-2 pr-4">Recall@80%P</th>
+                  <th className="py-2 pr-4">Brier Score</th>
+                  <th className="py-2">Scoring p95</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#15243b] font-mono">
+                {ev.modelComparison.map((r) => (
+                  <tr key={r.model}>
+                    <td className="py-2.5 pr-4 font-sans font-semibold text-white">{r.model}</td>
+                    <td className="py-2.5 pr-4 text-teal-300">{r.prAuc.toFixed(4)}</td>
+                    <td className="py-2.5 pr-4 text-slate-200">{r.rocAuc.toFixed(4)}</td>
+                    <td className="py-2.5 pr-4 text-cyan-300">{(r.recallAt80Precision * 100).toFixed(1)}%</td>
+                    <td className="py-2.5 pr-4 text-slate-300">{r.brierScore.toFixed(5)}</td>
+                    <td className="py-2.5 text-emerald-300">{r.modelScoringP95Ms} ms</td>
+                  </tr>
+                ))}
+                {ev.paysimCoreAblation && (
+                  <tr className="bg-[#081220]">
+                    <td className="py-2.5 pr-4 font-sans text-amber-200">
+                      Ablation: PaySim-Core Only (3 feats, no UPI signals)
+                    </td>
+                    <td className="py-2.5 pr-4 text-amber-300">{ev.paysimCoreAblation.prAuc.toFixed(4)}</td>
+                    <td className="py-2.5 pr-4 text-amber-200">{ev.paysimCoreAblation.rocAuc.toFixed(4)}</td>
+                    <td className="py-2.5 pr-4 text-amber-200">
+                      {(ev.paysimCoreAblation.recallAt80Precision * 100).toFixed(1)}%
+                    </td>
+                    <td className="py-2.5 pr-4 text-slate-500">—</td>
+                    <td className="py-2.5 text-slate-500">—</td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* Reliability Curve (Calibration) + Misleading Explanation */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        {ev?.calibration && (
+          <div className="bg-[#0c1728]/90 border border-[#1b2c46] rounded-2xl p-5 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-sm font-bold text-white">Probability Calibration (Reliability Curve)</h3>
+              <span className="text-[10px] font-mono text-slate-400">
+                Raw ECE {ev.calibration.raw.ece.toFixed(4)} · Platt ECE {ev.calibration.plattSigmoidValFit.ece.toFixed(4)}
+              </span>
+            </div>
+            <svg viewBox="0 0 320 190" className="w-full h-44">
+              {/* Diagonal perfect calibration */}
+              <line x1="36" y1="162" x2="296" y2="18" stroke="#475569" strokeDasharray="4 4" strokeWidth="1.2" />
+              <polyline
+                fill="none"
+                stroke="#f59e0b"
+                strokeWidth="2"
+                points={rawBins.map((b) => `${36 + b.meanPredictedProb * 260},${162 - b.empiricalFraudRate * 144}`).join(" ")}
+              />
+              <polyline
+                fill="none"
+                stroke="#2dd4bf"
+                strokeWidth="2"
+                points={plattBins.map((b) => `${36 + b.meanPredictedProb * 260},${162 - b.empiricalFraudRate * 144}`).join(" ")}
+              />
+              {rawBins.map((b) => (
+                <circle
+                  key={`r-${b.bin}`}
+                  cx={36 + b.meanPredictedProb * 260}
+                  cy={162 - b.empiricalFraudRate * 144}
+                  r="3.2"
+                  fill="#f59e0b"
+                />
+              ))}
+              {plattBins.map((b) => (
+                <circle
+                  key={`p-${b.bin}`}
+                  cx={36 + b.meanPredictedProb * 260}
+                  cy={162 - b.empiricalFraudRate * 144}
+                  r="3.2"
+                  fill="#2dd4bf"
+                />
+              ))}
+              <text x="166" y="182" textAnchor="middle" className="fill-slate-400 text-[9px] font-mono">
+                Mean Predicted Probability
+              </text>
+              <text x="10" y="92" transform="rotate(-90 10 92)" textAnchor="middle" className="fill-slate-400 text-[9px] font-mono">
+                Empirical Fraud Rate
+              </text>
+            </svg>
+            <div className="flex gap-4 text-[11px] text-slate-300 font-mono">
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-full bg-amber-400" /> Raw (Brier {ev.calibration.raw.brierScore})
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-full bg-teal-400" /> Platt Val-Fit (Brier {ev.calibration.plattSigmoidValFit.brierScore})
+              </span>
+            </div>
+          </div>
+        )}
+
+        {ev?.misleadingExplanationExample && (
+          <div className="bg-[#0c1728]/90 border border-rose-500/30 rounded-2xl p-5 space-y-2.5">
+            <div className="flex items-center gap-2 text-sm font-bold text-white">
+              <AlertTriangle className="w-4 h-4 text-rose-400" />
+              <span>Real Case Where SHAP Is Misleading ({ev.misleadingExplanationExample.caseType.replace("_", " ")})</span>
+            </div>
+            <div className="text-[11px] font-mono text-slate-400">
+              Typology: <span className="text-white">{ev.misleadingExplanationExample.typology}</span> · True label:{" "}
+              <span className="text-white">{ev.misleadingExplanationExample.trueLabel}</span> · Predicted:{" "}
+              <span className="text-rose-300">{(ev.misleadingExplanationExample.predictedProb * 100).toFixed(1)}%</span>
+            </div>
+            <div className="space-y-1.5">
+              {ev.misleadingExplanationExample.topAttributions.map((a) => (
+                <div
+                  key={a.feature}
+                  className="bg-[#081220] border border-[#182942] rounded-lg px-3 py-1.5 flex justify-between text-xs"
+                >
+                  <span className="text-slate-200">{a.label} ({a.value})</span>
+                  <span className={`font-mono font-bold ${a.contribution >= 0 ? "text-rose-300" : "text-emerald-300"}`}>
+                    {a.contribution >= 0 ? "+" : ""}{a.contribution.toFixed(2)}
+                  </span>
+                </div>
+              ))}
+            </div>
+            <p className="text-xs text-slate-300 leading-relaxed">{ev.misleadingExplanationExample.lesson}</p>
+          </div>
+        )}
+      </div>
+
+      {/* Permutation Importance vs Mean |SHAP| */}
+      {ev?.featureImportanceVsShap && (
+        <div className="bg-[#0c1728]/90 border border-[#1b2c46] rounded-2xl p-5 space-y-3">
+          <h3 className="text-sm font-bold text-white">Permutation Feature Importance vs. Mean |SHAP|</h3>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 text-xs">
+            {ev.featureImportanceVsShap.map((item) => (
+              <div key={item.feature} className="bg-[#081220] border border-[#182942] rounded-xl p-3">
+                <div className="font-medium text-white truncate">{item.label}</div>
+                <div className="mt-1 font-mono text-[11px] text-teal-300">
+                  Perm ΔPR-AUC: {item.permutationPrAucDrop.toFixed(4)}
+                </div>
+                <div className="font-mono text-[11px] text-cyan-300">
+                  Mean |SHAP|: {item.meanAbsShapLogOdds.toFixed(3)}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Live Session Stats */}
       {live && (
@@ -122,10 +302,7 @@ export function MetricsView() {
               { k: "Freeze Approved", v: live.approvedFreezeCount, col: "text-rose-400" },
               { k: "Released FP", v: live.releasedFalsePositiveCount, col: "text-teal-300" },
             ].map((item) => (
-              <div
-                key={item.k}
-                className="rounded-xl bg-[#081220] border border-[#192a43] py-3 px-2"
-              >
+              <div key={item.k} className="rounded-xl bg-[#081220] border border-[#192a43] py-3 px-2">
                 <div className={`text-xl font-mono font-bold ${item.col}`}>{item.v}</div>
                 <div className="text-[11px] text-slate-400 mt-0.5">{item.k}</div>
               </div>
@@ -144,53 +321,13 @@ export function MetricsView() {
                   drift.overallStatus === "healthy" ? "text-emerald-400" : "text-amber-400"
                 }`}
               />
-              <h3 className="text-sm font-semibold text-white">
-                Population Stability Index (PSI) Drift Monitor
-              </h3>
+              <h3 className="text-sm font-semibold text-white">Population Stability Index (PSI) Drift Monitor</h3>
             </div>
             <span className="text-xs font-mono text-slate-400">
               engine: {drift.engine} · samples: {drift.sampleCount} · max PSI: {drift.maxPsi}
             </span>
           </div>
           <p className="text-xs text-slate-300">{drift.recommendation}</p>
-
-          {drift.features.length > 0 && (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 pt-2">
-              {drift.features.map((f) => (
-                <div
-                  key={f.feature}
-                  className="bg-[#081220] border border-[#192a43] rounded-xl p-3 space-y-1.5"
-                >
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="text-slate-200 font-medium">{f.label}</span>
-                    <span
-                      className={`font-mono font-bold ${
-                        f.status === "drifted"
-                          ? "text-rose-300"
-                          : f.status === "warning"
-                          ? "text-amber-300"
-                          : "text-emerald-300"
-                      }`}
-                    >
-                      PSI {f.psi.toFixed(3)}
-                    </span>
-                  </div>
-                  <div className="h-1.5 bg-[#122035] rounded-full overflow-hidden">
-                    <div
-                      className={`h-full rounded-full ${
-                        f.status === "drifted"
-                          ? "bg-rose-400"
-                          : f.status === "warning"
-                          ? "bg-amber-400"
-                          : "bg-emerald-400"
-                      }`}
-                      style={{ width: `${Math.min(100, (f.psi / 0.4) * 100)}%` }}
-                    />
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
         </div>
       )}
     </div>
