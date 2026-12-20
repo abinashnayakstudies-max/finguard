@@ -85,7 +85,7 @@ def _generate_counterfactuals(
     model,
     feature_dict: Dict[str, float],
     current_prob: float,
-    target_prob: float = 0.35,
+    target_prob: float = 0.55,
 ) -> List[Dict]:
     if current_prob < target_prob:
         return [

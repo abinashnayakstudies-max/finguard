@@ -1,4 +1,4 @@
-"""FastAPI microservice for FinGuard real-time UPI scoring (<35ms), SHAP, drift & hybrid RAG."""
+"""FastAPI microservice for FinGuard real-time UPI model scoring, SHAP, drift & hybrid RAG."""
 
 from __future__ import annotations
 
@@ -82,7 +82,7 @@ class VerifyRequest(BaseModel):
     citations: List[Dict]
 
 
-def _route_tier(score: float, nudge_t: float = 0.35, hold_t: float = 0.72) -> str:
+def _route_tier(score: float, nudge_t: float = 0.55, hold_t: float = 0.70) -> str:
     if score >= hold_t:
         return "HOLD"
     if score >= nudge_t:

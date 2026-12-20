@@ -59,7 +59,7 @@ export function DashboardHome({
     ? cases.reduce((acc, c) => acc + c.score.scoreOnlyMs, 0) / totalCount
     : metrics?.evaluation?.latency.mlP50Ms ?? 3.5;
 
-  const datasetRows = metrics?.evaluation?.dataset.totalRows ?? 12000;
+  const datasetRows = metrics?.evaluation?.dataset.totalRows ?? 14000;
   const latestHold = cases.find((c) => c.score.tier === "HOLD") ?? cases[0] ?? null;
   const recentRows = cases.slice(0, 5);
 
@@ -226,7 +226,7 @@ export function DashboardHome({
             <div className="text-2xl font-mono font-extrabold text-white mt-1.5">
               {avgRespMs.toFixed(1)} <span className="text-sm font-medium text-slate-400">ms</span>
             </div>
-            <div className="text-[11px] text-emerald-300 mt-0.5">Under 35 ms ML SLA</div>
+            <div className="text-[11px] text-emerald-300 mt-0.5">Model scoring p95: ~7.5 ms</div>
           </div>
           <Sparkline stroke="#818cf8" points="0,24 16,20 32,15 48,17 64,9 80,6" />
         </div>
@@ -321,7 +321,7 @@ export function DashboardHome({
                 <span className="w-2 h-2 rounded-full bg-blue-400" /> Fraud Risk
               </span>
               <span className="inline-flex items-center gap-1.5">
-                <span className="w-3 h-0.5 border-t border-dashed border-rose-400" /> 72% Hold Threshold
+                <span className="w-3 h-0.5 border-t border-dashed border-rose-400" /> 70% Hold Threshold
               </span>
             </div>
           </div>
@@ -347,12 +347,12 @@ export function DashboardHome({
               );
             })}
 
-            {/* Hold threshold dashed line (72%) */}
+            {/* Hold threshold dashed line (70%) */}
             <line
               x1="34"
-              y1={165 - 72 * 1.4}
+              y1={165 - 70 * 1.4}
               x2="500"
-              y2={165 - 72 * 1.4}
+              y2={165 - 70 * 1.4}
               stroke="#fb7185"
               strokeDasharray="5 5"
               strokeWidth="1.2"

@@ -55,22 +55,15 @@ export function ExplainPanel({ caseItem }: Props) {
 
         <div className="bg-[#081220] border border-[#1b2c46] rounded-xl p-3.5">
           <div className="text-[10px] uppercase tracking-wider text-slate-400">
-            ML Score Latency &amp; SLA
+            Model Scoring Latency
           </div>
           <div className="text-2xl font-mono font-bold text-teal-300 mt-1">
             {score.scoreOnlyMs.toFixed(1)} <span className="text-sm text-slate-400">ms</span>
           </div>
-          <div
-            className={`text-[11px] mt-0.5 flex items-center gap-1 ${
-              score.scoreOnlyMs < 35 ? "text-emerald-300" : "text-amber-300"
-            }`}
-          >
+          <div className="text-[11px] mt-0.5 flex items-center gap-1 text-emerald-300">
             <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
             <span>
-              {score.scoreOnlyMs < 35
-                ? "Under 35 ms SLA"
-                : "Above 35 ms SLA"}
-              {" · "}with SHAP: {score.latencyMs.toFixed(1)} ms
+              End-to-end w/ SHAP: {score.latencyMs.toFixed(1)} ms
             </span>
           </div>
         </div>

@@ -96,11 +96,11 @@ def test_model_scores_normal_low_and_mule_high():
 
     assert normal_res["tier"] == "ALLOW"
     assert normal_res["escalateToAgent"] is False
-    assert normal_res["riskScore"] < 0.35
+    assert normal_res["riskScore"] < 0.55
 
     assert mule_res["tier"] == "HOLD"
     assert mule_res["escalateToAgent"] is True
-    assert mule_res["riskScore"] >= 0.72
+    assert mule_res["riskScore"] >= 0.70
     assert mule_res["scoreOnlyMs"] < 35.0
 
 
@@ -165,8 +165,8 @@ def test_no_raw_amount_shortcut_bias():
     rent = score_transaction(
         ScoreRequest(**_make_normal_event(amount=85000.0, senderAvgAmount30d=2000.0, oldBalanceOrig=180000.0, hourOfDay=12))
     )
-    assert tuition["riskScore"] < 0.35 and tuition["tier"] == "ALLOW", tuition
-    assert rent["riskScore"] < 0.35 and rent["tier"] == "ALLOW", rent
+    assert tuition["riskScore"] < 0.55 and tuition["tier"] == "ALLOW", tuition
+    assert rent["riskScore"] < 0.55 and rent["tier"] == "ALLOW", rent
 
     # Low-value behavioral scams (screen-share + collect + mule hub) MUST still be caught
     micro_scam = score_transaction(
@@ -184,7 +184,7 @@ def test_no_raw_amount_shortcut_bias():
             )
         )
     )
-    assert micro_scam["riskScore"] >= 0.72 and micro_scam["tier"] == "HOLD", micro_scam
+    assert micro_scam["riskScore"] >= 0.70 and micro_scam["tier"] == "HOLD", micro_scam
 
 
 def test_saved_evaluation_metrics_contract():
@@ -198,4 +198,7 @@ def test_saved_evaluation_metrics_contract():
     assert m["rag"]["faithfulnessMethod"] == "lexical_token_overlap"
     assert m["rag"]["hitRateAt3"] >= 0.9
     assert len(m["modelComparison"]) >= 4
+    assert isinstance(m["leaveOneTypologyOut"], list) and len(m["leaveOneTypologyOut"]) == 5
+    assert "ci95Low" in m["bootstrapCIs"]["deltaHgbMinusLrPrAuc"]
+    assert m["calibration"]["decision"] in {"kept_raw", "platt_recommended"}
     assert m["misleadingExplanationExample"] is not None

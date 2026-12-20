@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-20T06:26:18.558256+00:00",
+  "generatedAt": "2026-12-20T06:41:29.420987+00:00",
   "dataDisclaimer": "Synthetic PaySim-schema + simulated UPI behavioral signals (NOT real bank/NPCI data). Metrics reflect separability on synthetic data.",
   "dataset": {
     "name": "Synthetic PaySim-schema + UPI behavioral signals",
@@ -52,7 +52,7 @@
       "rocAuc": 0.999,
       "recallAt80Precision": 0.9854,
       "brierScore": 0.00874,
-      "modelScoringP95Ms": 0.34
+      "modelScoringP95Ms": 0.45
     },
     {
       "model": "Random Forest (160 trees, balanced)",
@@ -60,7 +60,7 @@
       "rocAuc": 0.9986,
       "recallAt80Precision": 0.9927,
       "brierScore": 0.00249,
-      "modelScoringP95Ms": 12.23
+      "modelScoringP95Ms": 20.89
     },
     {
       "model": "Primary (hist_gradient_boosting)",
@@ -68,7 +68,7 @@
       "rocAuc": 0.9978,
       "recallAt80Precision": 0.9927,
       "brierScore": 0.00247,
-      "modelScoringP95Ms": 7.46
+      "modelScoringP95Ms": 21.8
     }
   ],
   "paysimCoreAblation": {
@@ -85,18 +85,91 @@
       "note": "The 6.3M-row Kaggle PaySim CSV is not bundled in this repo (requires Kaggle download). Re-run with `python ml-service/scripts/evaluate.py --paysim-csv <path>` to evaluate on real PaySim."
     }
   },
-  "leaveOneTypologyOut": {
-    "heldOutTypology": "sim_swap_takeover",
-    "excludedTrainRows": 65,
-    "testUnseenCount": 31,
-    "seenFraudRecallAtTHold": 0.9528,
-    "unseenSimSwapRecallAtTHold": 0.9677,
-    "unseenSimSwapRecallAtTNudge": 1.0,
-    "fullModelSimSwapRecallAtTHold": 1.0,
-    "lotoOverallPrAuc": 0.9923,
-    "fullModelPrAuc": 0.992
+  "leaveOneTypologyOut": [
+    {
+      "heldOut": "mule_ring",
+      "excludedTrainRows": 130,
+      "testUnseenCount": 39,
+      "fullModelRecallAtTHold": 0.8718,
+      "unseenRecallAtTHold": 0.6923,
+      "dropPtsAtTHold": -17.95,
+      "unseenRecallAtTNudge": 0.6923,
+      "seenFraudRecallAtTHold": 1.0,
+      "overallPrAuc": 0.9759
+    },
+    {
+      "heldOut": "structuring",
+      "excludedTrainRows": 79,
+      "testUnseenCount": 35,
+      "fullModelRecallAtTHold": 1.0,
+      "unseenRecallAtTHold": 1.0,
+      "dropPtsAtTHold": 0.0,
+      "unseenRecallAtTNudge": 1.0,
+      "seenFraudRecallAtTHold": 0.951,
+      "overallPrAuc": 0.992
+    },
+    {
+      "heldOut": "sim_swap_takeover",
+      "excludedTrainRows": 65,
+      "testUnseenCount": 31,
+      "fullModelRecallAtTHold": 1.0,
+      "unseenRecallAtTHold": 0.9677,
+      "dropPtsAtTHold": -3.23,
+      "unseenRecallAtTNudge": 1.0,
+      "seenFraudRecallAtTHold": 0.9528,
+      "overallPrAuc": 0.9923
+    },
+    {
+      "heldOut": "social_engineering",
+      "excludedTrainRows": 101,
+      "testUnseenCount": 32,
+      "fullModelRecallAtTHold": 1.0,
+      "unseenRecallAtTHold": 0.875,
+      "dropPtsAtTHold": -12.5,
+      "unseenRecallAtTNudge": 0.875,
+      "seenFraudRecallAtTHold": 0.9524,
+      "overallPrAuc": 0.9891
+    },
+    {
+      "heldOut": "mule_ring + sim_swap_takeover",
+      "excludedTrainRows": 195,
+      "testUnseenCount": 70,
+      "fullModelRecallAtTHold": 0.9286,
+      "unseenRecallAtTHold": 0.8286,
+      "dropPtsAtTHold": -10.0,
+      "unseenRecallAtTNudge": 0.8286,
+      "seenFraudRecallAtTHold": 1.0,
+      "overallPrAuc": 0.9772
+    }
+  ],
+  "bootstrapCIs": {
+    "iterations": 500,
+    "testFraudCount": 137,
+    "hgbPrAuc": {
+      "mean": 0.9921,
+      "ci95Low": 0.977,
+      "ci95High": 0.9995
+    },
+    "lrPrAuc": {
+      "mean": 0.9874,
+      "ci95Low": 0.975,
+      "ci95High": 0.9961
+    },
+    "deltaHgbMinusLrPrAuc": {
+      "mean": 0.0047,
+      "ci95Low": -0.0059,
+      "ci95High": 0.0154
+    },
+    "hgbRecallAtTHold": {
+      "mean": 0.9634,
+      "ci95Low": 0.9307,
+      "ci95High": 0.9918
+    },
+    "note": "Paired bootstrap CI across identical resampled test sets. If delta CI crosses 0, HGB vs LR difference is within sampling noise."
   },
   "calibration": {
+    "decision": "kept_raw",
+    "note": "Raw scores were already well calibrated on synthetic data (lower/equal ECE), so raw probabilities are kept.",
     "raw": {
       "brierScore": 0.00247,
       "ece": 0.00218,
@@ -303,10 +376,10 @@
     "lesson": "Legitimate merchant/hard-negative traffic can mimic mule signals (high pass-through/fan-in); SHAP faithfully explains *why* the model worried, not whether the user is truly guilty."
   },
   "latency": {
-    "mlP50Ms": 4.93,
-    "mlP95Ms": 7.46,
-    "endToEndWithShapP50Ms": 16.36,
-    "endToEndWithShapP95Ms": 63.14,
+    "mlP50Ms": 8.84,
+    "mlP95Ms": 21.8,
+    "endToEndWithShapP50Ms": 23.16,
+    "endToEndWithShapP95Ms": 98.35,
     "targetSlaMs": 35.0,
     "note": "mlP95Ms = pure model.predict_proba scoring; endToEndWithShapP95Ms includes SHAP + counterfactuals (in-process, excl. HTTP network hop)."
   },
@@ -335,16 +408,43 @@
     "evalQueriesTotal": 40,
     "answerableQueries": 32,
     "unanswerableQueries": 8,
+    "splitMethod": "50/50 stratified dev (20) / held-out test (20); abstention threshold tuned on dev only",
+    "abstentionThresholdDevTuned": 0.52,
+    "faithfulnessMethod": "lexical_token_overlap",
+    "dev": {
+      "answerable": 16,
+      "unanswerable": 4,
+      "hitRateAt1": 1.0,
+      "hitRateAt3": 1.0,
+      "mrrAt3": 1.0,
+      "meanLexicalFaithfulness": 0.9448,
+      "unanswerableAbstentionRate": 1.0,
+      "unanswerableAbstainedCount": "4/4",
+      "answerableFalseAbstentionRate": 0.0,
+      "answerableFalseAbstentionCount": "0/16",
+      "meanAnswerableTopScore": 0.6871,
+      "meanUnanswerableTopScore": 0.4619
+    },
+    "test": {
+      "answerable": 16,
+      "unanswerable": 4,
+      "hitRateAt1": 1.0,
+      "hitRateAt3": 1.0,
+      "mrrAt3": 1.0,
+      "meanLexicalFaithfulness": 0.9289,
+      "unanswerableAbstentionRate": 1.0,
+      "unanswerableAbstainedCount": "4/4",
+      "answerableFalseAbstentionRate": 0.0,
+      "answerableFalseAbstentionCount": "0/16",
+      "meanAnswerableTopScore": 0.679,
+      "meanUnanswerableTopScore": 0.4828
+    },
     "hitRateAt1": 1.0,
     "hitRateAt3": 1.0,
     "mrrAt3": 1.0,
-    "faithfulnessMethod": "lexical_token_overlap",
-    "meanFaithfulness": 0.9369,
-    "abstentionThreshold": 0.56,
+    "meanFaithfulness": 0.9289,
     "unanswerableAbstentionRate": 1.0,
     "answerableFalseAbstentionRate": 0.0,
-    "meanAnswerableTopScore": 0.6831,
-    "meanUnanswerableTopScore": 0.4723,
     "corpusChunks": 18,
     "backend": "local_hybrid_bm25_tfidf"
   },

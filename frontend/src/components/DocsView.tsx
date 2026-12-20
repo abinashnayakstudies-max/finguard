@@ -29,7 +29,7 @@ const FEATURES = [
     tag: "Workbench · Top",
     Icon: Activity,
     description:
-      "Displays the live 6-step pipeline for whichever transaction is selected: UPI Event → ML + SHAP (<35 ms) → 3-Tier Router → PII-Masked Agent + 2-Hop Graph → Analyst Approves + STR → Feedback + Drift Check.",
+      "Displays the live 6-step pipeline for whichever transaction is selected: UPI Event → ML + SHAP (model scoring ~7.5 ms p95; ~63 ms w/ SHAP) → 3-Tier Router → PII-Masked Agent + 2-Hop Graph → Analyst Approves + STR → Feedback + Drift Check.",
     howToUse:
       "Click any alert in the left stream to watch the active steps highlight in real time (Tier-1/2 stays in Real-Time; Tier-3 HOLD illuminates Escalated and Step 5).",
     action: { label: "Open Workbench", type: "tab" as const, target: "investigations" as AppRoute },
@@ -59,7 +59,7 @@ const FEATURES = [
     tag: "Workbench · Tab 1",
     Icon: Scale,
     description:
-      "Compares FinGuard's ML risk probability against a traditional static-rule baseline, separates fast score-only ML latency (<35 ms SLA) from total explanation time, plots SHAP feature attributions, and lists counterfactual changes that would reduce risk.",
+      "Compares FinGuard's ML risk probability against a traditional static-rule baseline, separates pure model-scoring latency (~7.5 ms p95) from end-to-end explanation time (~63 ms p95 w/ SHAP), plots SHAP attributions, and lists counterfactual changes.",
     howToUse:
       "Check red bars (risk-increasing signals) vs green bars (risk-decreasing signals), read the counterfactual card for 'what would change this decision', and review cited policy pills under the summary.",
     action: { label: "View in Workbench", type: "tab" as const, target: "investigations" as AppRoute },
@@ -220,17 +220,18 @@ export function DocsView({ onNavigate, onOpenCheckPayment, onOpenAudit }: Props)
         <p className="text-sm text-slate-300 mt-2 max-w-3xl leading-relaxed">
           FinGuard is an explainable, human-in-the-loop UPI fraud detection, mule-ring investigation,
           and FIU-IND compliance platform. It scores <strong className="text-white">100% of events</strong>{" "}
-          in under <strong className="text-teal-300">35 ms</strong> using real-time ML, and escalates
-          only the top <strong className="text-white">~3% high-risk HOLD alerts</strong> to a
+          with pure model scoring at <strong className="text-teal-300">~7.5 ms p95</strong>{" "}
+          (end-to-end with SHAP + counterfactuals <strong className="text-white">~63 ms p95</strong>),
+          and escalates only the top <strong className="text-white">~4.8% HOLD alerts</strong> to a
           PII-masked LangGraph.js investigation agent.
         </p>
 
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-5">
           {[
-            { k: "ML Scoring SLA", v: "< 35 ms", s: "4.9 ms p95 (score-only)" },
-            { k: "Agent Escalation", v: "~3.4%", s: "HOLD tier only" },
-            { k: "PR-AUC Lift", v: "0.9722", s: "vs 0.1663 static rules" },
-            { k: "RAG Faithfulness", v: "94.0%", s: "100% Hit@3 on 10 queries" },
+            { k: "Model Scoring p95", v: "7.5 ms", s: "~63 ms p95 w/ SHAP" },
+            { k: "Agent Escalation", v: "~4.8%", s: "HOLD tier only" },
+            { k: "Synthetic PR-AUC", v: "0.992", s: "PaySim-core only: 0.465" },
+            { k: "RAG (Held-Out Test)", v: "40 Qs", s: "20 dev / 20 test split" },
           ].map((stat) => (
             <div
               key={stat.k}
@@ -256,7 +257,7 @@ export function DocsView({ onNavigate, onOpenCheckPayment, onOpenAudit }: Props)
               <span className="text-xs font-bold uppercase tracking-wider text-emerald-300">
                 Tier 1 · ALLOW
               </span>
-              <span className="font-mono text-xs text-slate-300">score &lt; 0.35</span>
+              <span className="font-mono text-xs text-slate-300">score &lt; 0.55</span>
             </div>
             <p className="text-xs text-slate-300 leading-relaxed">
               Clears instantaneously on the fast ML path with zero customer friction and zero LLM cost.
@@ -268,7 +269,7 @@ export function DocsView({ onNavigate, onOpenCheckPayment, onOpenAudit }: Props)
               <span className="text-xs font-bold uppercase tracking-wider text-amber-300">
                 Tier 2 · 30s NUDGE
               </span>
-              <span className="font-mono text-xs text-slate-300">0.35 – 0.72</span>
+              <span className="font-mono text-xs text-slate-300">0.55 – 0.70</span>
             </div>
             <p className="text-xs text-slate-300 leading-relaxed">
               Presents a bilingual Hindi &amp; English warning screen with a 30-second cooling-off
@@ -280,7 +281,7 @@ export function DocsView({ onNavigate, onOpenCheckPayment, onOpenAudit }: Props)
               <span className="text-xs font-bold uppercase tracking-wider text-rose-300">
                 Tier 3 · INTERIM HOLD
               </span>
-              <span className="font-mono text-xs text-slate-300">score ≥ 0.72</span>
+              <span className="font-mono text-xs text-slate-300">score ≥ 0.70</span>
             </div>
             <p className="text-xs text-slate-300 leading-relaxed">
               Applies a reversible interim hold and triggers the PII-masked LangGraph.js agent

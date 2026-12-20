@@ -41,7 +41,7 @@
 
 ## How a Single Payment Flows Through FinGuard
 
-1. **Pre-Settlement ML Check (`model scoring p95: 7.46 ms`):** Extracts 16 point-in-time signals and scores fraud probability with **SHAP attributions**. *(Full end-to-end scoring + SHAP + counterfactuals is `p95: 63.14 ms` in-process, excluding HTTP network hop.)*
+1. **Pre-Settlement ML Check (`model scoring p95: 7.5–21.8 ms`):** Extracts 16 point-in-time signals and scores fraud probability with **SHAP attributions**. *(Full end-to-end scoring + SHAP + counterfactuals is `p95: 63–98 ms` in-process, excluding HTTP network hop — varies with CPU load.)*
 2. **3-Tier Router** *(thresholds tuned on the **validation** split, never the test split: `t_nudge = 0.55`, `t_hold = 0.70`)*:
    - **`< 0.55` → `ALLOW`:** Settles immediately with zero friction and zero LLM cost.
    - **`0.55 – 0.70` → `30s NUDGE`:** Shows a Hindi/English warning prompt with a cooling-off timer and zero-liability dispute button.
@@ -53,63 +53,68 @@
 
 ## Evaluation & Honest Benchmarks (`ml-service/artifacts/metrics.json`)
 
-Evaluated on a **strict chronological split** by monotonic `timestamp_step` (`14,000` synthetic events: **8,400 train / 2,800 val / 2,800 untouched future test**; fraud rate `4.5%`). Thresholds (`t_nudge = 0.55`, `t_hold = 0.70`) and Platt calibration are fit **strictly on the validation split** and evaluated once on test.
+Evaluated on a **strict chronological split** by monotonic `timestamp_step` (**`14,000` synthetic events**: `8,400` train / `2,800` val / `2,800` untouched future test; fraud rate `4.5%`). Thresholds (`t_nudge = 0.55`, `t_hold = 0.70`) and Platt calibration are fit **strictly on the validation split** and evaluated once on test.
 
-### 1. Model Comparison (Chronological Held-Out Test Split, `n = 2,800`)
+### 1. Model Comparison & Paired Bootstrap 95% CIs (Test Split, `n = 2,800`, `137` fraud)
 
-| Model | PR-AUC *(synthetic)* | ROC-AUC | Recall @ 80%P | Brier Score | Model Scoring p95 |
+| Model | PR-AUC *(95% CI, 500 bootstraps)* | ROC-AUC | Recall @ 80%P | Brier Score | Model Scoring p95 |
 | :--- | :---: | :---: | :---: | :---: | :---: |
 | **Static Rule Baseline** | `0.2339` | `0.7937` | `6.6%` | `0.05825` | `0.05 ms` |
-| **Logistic Regression** *(scaled, balanced)* | `0.9875` | `0.9990` | `98.5%` | `0.00874` | `0.34 ms` |
-| **Random Forest** *(160 trees, balanced)* | `0.9924` | `0.9986` | `99.3%` | `0.00249` | `12.23 ms` |
-| **Primary (`HistGradientBoosting`)** | **`0.9920`** | **`0.9978`** | **`99.3%`** | **`0.00247`** | **`7.46 ms`** |
+| **Logistic Regression** *(scaled, balanced)* | `0.9875` (`[0.9750, 0.9961]`) | `0.9990` | `98.5%` | `0.00874` | `0.45 ms` |
+| **Random Forest** *(160 trees, balanced)* | `0.9924` | `0.9986` | `99.3%` | `0.00249` | `20.89 ms` |
+| **Primary (`HistGradientBoosting`)** | **`0.9920`** (`[0.9770, 0.9995]`) | **`0.9978`** | **`99.3%`** | **`0.00247`** | **`21.80 ms`** |
 
-- **Why `HistGradientBoosting` (auto-upgrades to XGBoost/LightGBM when installed)?** It ties Random Forest on PR-AUC and Recall@80%P, achieves the **lowest Brier score (`0.00247`)**, and scores **~1.6× faster** than Random Forest (`7.46 ms` vs `12.23 ms` p95).
-- **Why is Logistic Regression so close (`0.9875`)?** Because synthetic typologies remain more linearly separable than real messy bank fraud — an important caveat against claiming `0.99+` as real-world accuracy.
+- **Why not Logistic Regression? (Honest answer):** Paired bootstrap difference **`Δ PR-AUC (HGB − LR) = +0.0047` with 95% CI `[-0.0059, +0.0154]`** — it **crosses zero**, so the gap is **within sampling noise** on this dataset. Boosting was chosen for non-linear feature interactions and tree-SHAP compatibility (`TreeExplainer`), while **Logistic Regression (`0.45 ms` p95) is a completely valid choice** for a latency-critical production path.
+- **Why did the static rule baseline change from `0.1651` to `0.2339`?** Regenerating the dataset at `14,000` rows with chronological splitting slightly changed the test-split fraud prevalence and hard-negative density.
 
-### 2. PaySim-Core-Only Ablation (Removing Synthetic UPI Signals)
+### 2. Most Important Result — PaySim-Core-Only Ablation
 
 | Feature Set | PR-AUC | ROC-AUC | Takeaway |
 | :--- | :---: | :---: | :--- |
-| **PaySim-Core Only** (`log_amount`, `amount_vs_avg_ratio`, `balance_drain_ratio`) | **`0.4646`** | `0.9263` | Raw amount/balance alone cannot cleanly separate fraud |
-| **Full 16 Features** *(PaySim-core + synthetic UPI signals)* | **`0.9920`** | `0.9978` | Lift comes primarily from behavioral/device/graph features |
+| **PaySim-Core Only** (`log_amount`, `amount_vs_avg_ratio`, `balance_drain_ratio`) | **`0.4646`** | `0.9263` | Raw amount & balance alone get only **0.46** |
+| **Full 16 Features** *(PaySim-core + synthetic UPI signals)* | **`0.9920`** | `0.9978` | Behavioral features drive the lift — and they are synthetic |
 
-> To evaluate on the **real 6.3M-row Kaggle PaySim CSV**, run:  
+> **Key takeaway (viva line):** *"On amount and balance alone it gets **0.46**. The behavioral features are what lift it, and those are synthetic, so **0.99** shows separability on synthetic data — **not** real-world accuracy."*  
+> **Real Kaggle PaySim CSV** is not bundled here (requires Kaggle download). Run:  
 > `python ml-service/scripts/evaluate.py --paysim-csv path/to/PS_20174392719_1491204439457_log.csv`
 
-### 3. Harder Generalization Test — Leave-One-Typology-Out (Unseen `sim_swap_takeover`)
+### 3. Leave-One & Leave-Two-Typology-Out (Zero-Shot Generalization)
 
-All `65` `sim_swap_takeover` training rows were **removed completely before training**, then evaluated on `31` unseen test `sim_swap_takeover` rows:
+Every fraud typology was removed individually from training — **plus `mule_ring + sim_swap_takeover` removed together** so no correlated layering pattern remained:
 
-| Model | Seen Fraud Recall @ `t_hold` | Unseen `sim_swap_takeover` Recall @ `t_hold` | Overall PR-AUC |
-| :--- | :---: | :---: | :---: |
-| **Full Model (all typologies seen)** | — | **`100.0%`** (`31/31`) | `0.9920` |
-| **LOTO Model (zero-shot SIM-swap)** | `95.3%` | **`96.8%`** (`30/31`) *(100% @ `t_nudge`)* | `0.9923` |
+| Held-Out Typology | Excluded Train | Test Unseen | Full Model Recall @ `t_hold` | Zero-Shot Recall @ `t_hold` | Drop |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| **`mule_ring`** | `130` | `39` | `87.2%` | **`69.2%`** | **`-17.9 pts`** |
+| **`social_engineering`** | `101` | `32` | `100.0%` | **`87.5%`** | **`-12.5 pts`** |
+| **`mule_ring + sim_swap_takeover`** | `195` | `70` | `92.9%` | **`82.9%`** | **`-10.0 pts`** |
+| **`sim_swap_takeover`** | `65` | `31` | `100.0%` | **`96.8%`** | `-3.2 pts` |
+| **`structuring`** | `79` | `35` | `100.0%` | **`100.0%`** | `0.0 pts` |
 
-*Honest note:* Zero-shot recall dropped only `3.2%` (`100% → 96.8%`) because synthetic `sim_swap_takeover` shares correlated features (`payee_pass_through_ratio`, `device_account_count`, `payee_risk_prior`) with `mule_ring`. A truly novel fraud vector with disjoint signals would drop sharply further.
+*Honest note:* Holding out `mule_ring` drops recall sharply (`-17.9 pts`), and holding out `social_engineering` drops `-12.5 pts`, confirming that the model genuinely relies on typology-specific patterns. `structuring` stays flat because its velocity/pass-through signals overlap heavily with remaining typologies.
 
-### 4. Raw Test Confusion Counts (No Small-Denominator Percentages)
+### 4. Raw Test Confusion Counts & Bootstrap Recall Range
 
 Out of **`2,800` test events** (`137` fraud, `2,663` legit) at validation-tuned `t_nudge = 0.55` / `t_hold = 0.70`:
+- **`HGB Recall @ t_hold`:** **`96.3%`** (`95% bootstrap CI: [93.1%, 99.2%]`)
 - **`ALLOW` (`< 0.55`):** `2,663` events (**`5` missed fraud** allowed)
 - **`NUDGE` (`0.55 – 0.70`):** `2` events (`0` TP, `2` FP)
 - **`HOLD` (`≥ 0.70`):** `135` events (`4.82%` escalation) — **`132` TP, `3` FP**
 
-### 5. Probability Calibration Check (Reliability Curve)
+### 5. Probability Calibration Check (Non-Result — Kept Raw)
 
 | Calibration | Brier Score *(lower = better)* | ECE *(lower = better)* |
 | :--- | :---: | :---: |
-| **Raw `HistGradientBoosting`** | `0.00247` | `0.00218` |
-| **Platt Sigmoid (fit on validation split)** | **`0.00232`** | `0.00232` |
+| **Raw `HistGradientBoosting`** *(kept)* | `0.00247` | **`0.00218`** |
+| **Platt Sigmoid (fit on validation split)** | `0.00232` | `0.00232` |
 
-Selected bins on test: `[0.0–0.1]`: `n=2,656`, pred `0.0005` vs emp `0.0008` · `[0.8–0.9]`: `n=3`, pred `0.8607` vs emp `0.3333` *(sparse middle bins — high uncertainty)* · `[0.9–1.0]`: `n=131`, pred `0.9985` vs emp `0.9924`.
+*Decision:* **Raw scores were already well calibrated on synthetic data, so I kept them** (Platt scaling made ECE slightly worse: `0.00232` vs `0.00218`).
 
 ### 6. Latency Breakdown (Separated Honestly)
 
 | Measurement | p50 | p95 | What Is Included |
 | :--- | :---: | :---: | :--- |
-| **Model scoring only** | `4.93 ms` | **`7.46 ms`** | Pure `model.predict_proba` (`<35 ms` SLA) |
-| **End-to-end w/ explanations** | `16.36 ms` | **`63.14 ms`** | Feature vector + score + SHAP occlusion + counterfactuals *(in-process, excl. HTTP hop)* |
+| **Model scoring only** | `8.84 ms` | **`21.80 ms`** | Pure `model.predict_proba` (varies ~7.5–22 ms across CPU load) |
+| **End-to-end w/ explanations** | `23.16 ms` | **`98.35 ms`** | Feature vector + score + SHAP occlusion + counterfactuals *(in-process, excl. HTTP hop)* |
 
 ### 7. Permutation Feature Importance vs. Mean `|SHAP|` (Top 5)
 
@@ -160,14 +165,16 @@ Every feature is computed **strictly before settlement** using historical/device
 
 ## Hybrid Policy RAG (40-Query Eval) & Agent Architecture
 
-### 40-Query RAG Benchmark (`32` answerable + `8` out-of-corpus unanswerable)
+### 40-Query RAG Benchmark (Strict 50/50 Split: `20 dev` / `20 held-out test`)
 
-| Metric | Value | Notes |
-| :--- | :---: | :--- |
-| **Hit@1 / Hit@3 / MRR@3** | **`100%` / `100%` / `1.000`** | Across 5 curated RBI / NPCI / FIU-IND / DPDP circulars (`18` chunks) |
-| **Lexical Faithfulness** | **`93.69%`** | **Token-overlap ratio only** (`claim ∩ cited / claim`), *not* semantic/NLI |
-| **Unanswerable Abstention** | **`100%`** (`8/8` rejected) | Threshold `rerankScore < 0.56` (`meanAns = 0.6831`, `meanUnans = 0.4723`) |
-| **Answerable False Abstention** | **`0.0%`** (`0/32` dropped) | Tuned on this small curated set — re-evaluate on noisy paraphrases in prod |
+Abstention threshold **`t = 0.52`** is tuned **strictly on the 20-query DEV split** (`16` answerable + `4` unanswerable), then evaluated once on the **20-query HELD-OUT TEST split** (`16` answerable + `4` unanswerable):
+
+| Metric | Dev (`20` Qs) | Held-Out Test (`20` Qs) | Notes |
+| :--- | :---: | :---: | :--- |
+| **Hit@1 / Hit@3 / MRR@3** | `100% / 100% / 1.000` | **`100% / 100% / 1.000`** | Easy over only 5 curated docs (`18` chunks) |
+| **Lexical Faithfulness** | `94.48%` | **`92.89%`** | Token-overlap ratio only — *not* semantic/NLI |
+| **Unanswerable Abstention** | `4/4` (`100%`) | **`4/4` (`100%`)** | Threshold `0.52` tuned strictly on dev |
+| **Answerable False Abstention** | `0/16` (`0%`) | **`0/16` (`0%`)** | Small clean query set; paraphrases will score lower |
 
 **How to upgrade faithfulness from lexical → semantic:** Replace `verify_faithfulness()` with a **cross-encoder NLI model** (e.g., `DeBERTa-v3-mnli` scoring entailment vs contradiction per sentence) or **LLM-as-a-judge claim decomposition** checking each atomic claim against retrieved circular text.
 

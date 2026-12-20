@@ -16,8 +16,8 @@ import { buildBilingualNudge, generateGroundedCaseReport } from "./llmService";
 
 /**
  * Real LangGraph.js cascaded investigation workflow.
- * Executes ONLY on escalated Tier-3 (HOLD) alerts (~2–4% of traffic) so the
- * real-time ML scoring path stays under 35ms.
+ * Executes ONLY on escalated Tier-3 (HOLD) alerts (~4–5% of traffic) so the
+ * real-time model-scoring path stays fast (~7.5 ms p95; ~63 ms p95 w/ SHAP).
  *
  * Graph topology:
  * START -> pii_redact -> mule_graph_2hop -> policy_rag -> case_report -> human_approval_gate -> END

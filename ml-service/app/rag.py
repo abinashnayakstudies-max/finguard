@@ -176,11 +176,59 @@ class HybridPolicyRAG:
         return round(min(1.0, max(0.0, overlap)), 4)
 
 
-def evaluate_rag_benchmark(rag: HybridPolicyRAG, abstention_threshold: float = 0.56) -> Dict:
-    """Evaluate 40 queries: 32 answerable across all 5 policies + 8 unanswerable out-of-corpus.
+def _score_queries(
+    rag: HybridPolicyRAG,
+    ans: List[Tuple[str, str, str]],
+    unans: List[str],
+    threshold: float,
+) -> Dict:
+    hit1 = 0
+    hit3 = 0
+    rr_sum = 0.0
+    faith = []
+    ans_scores = []
+    for query, expected_file, expected_claim in ans:
+        res = rag.search(query, top_k=3)
+        files = [r["sourceFile"] for r in res["results"]]
+        ans_scores.append(res["results"][0]["rerankScore"])
+        if files and files[0] == expected_file:
+            hit1 += 1
+        if expected_file in files:
+            hit3 += 1
+            rr_sum += 1.0 / (files.index(expected_file) + 1)
+        faith.append(rag.verify_faithfulness(expected_claim, res["results"]))
+
+    unans_scores = []
+    abstained = 0
+    for uq in unans:
+        res = rag.search(uq, top_k=3)
+        top_s = res["results"][0]["rerankScore"]
+        unans_scores.append(top_s)
+        if top_s < threshold:
+            abstained += 1
+
+    false_abstain = sum(1 for s in ans_scores if s < threshold)
+    return {
+        "answerable": len(ans),
+        "unanswerable": len(unans),
+        "hitRateAt1": round(hit1 / max(1, len(ans)), 4),
+        "hitRateAt3": round(hit3 / max(1, len(ans)), 4),
+        "mrrAt3": round(rr_sum / max(1, len(ans)), 4),
+        "meanLexicalFaithfulness": round(float(np.mean(faith)), 4) if faith else 0.0,
+        "unanswerableAbstentionRate": round(abstained / max(1, len(unans)), 4),
+        "unanswerableAbstainedCount": f"{abstained}/{len(unans)}",
+        "answerableFalseAbstentionRate": round(false_abstain / max(1, len(ans)), 4),
+        "answerableFalseAbstentionCount": f"{false_abstain}/{len(ans)}",
+        "meanAnswerableTopScore": round(float(np.mean(ans_scores)), 4) if ans_scores else 0.0,
+        "meanUnanswerableTopScore": round(float(np.mean(unans_scores)), 4) if unans_scores else 0.0,
+    }
+
+
+def evaluate_rag_benchmark(rag: HybridPolicyRAG) -> Dict:
+    """Evaluate 40 queries split strictly into 20 DEV (threshold tuning) + 20 TEST (held-out).
 
     Faithfulness here is explicitly **lexical token overlap** (fast, deterministic baseline),
-    NOT semantic/NLI entailment. See README for the NLI / LLM-as-a-judge upgrade path.
+    NOT semantic/NLI entailment.
     """
     answerable: List[Tuple[str, str, str]] = [
         # rbi_fraud_risk_management_2024.md (7)
@@ -265,49 +313,45 @@ def evaluate_rag_benchmark(rag: HybridPolicyRAG, abstention_threshold: float = 0
         "Which Kubernetes CNI plugin supports BGP peering with AWS Transit Gateway?",
     ]
 
-    hit1 = 0
-    hit3 = 0
-    rr_sum = 0.0
-    faithfulness_scores = []
-    answerable_top_scores = []
-    for query, expected_file, expected_claim in answerable:
-        res = rag.search(query, top_k=3)
-        retrieved_files = [r["sourceFile"] for r in res["results"]]
-        answerable_top_scores.append(res["results"][0]["rerankScore"])
-        if retrieved_files and retrieved_files[0] == expected_file:
-            hit1 += 1
-        if expected_file in retrieved_files:
-            hit3 += 1
-            rank = retrieved_files.index(expected_file) + 1
-            rr_sum += 1.0 / rank
-        faithfulness_scores.append(rag.verify_faithfulness(expected_claim, res["results"]))
+    # Strict 50/50 split: alternating so every policy doc appears evenly in BOTH dev and test
+    dev_ans = [q for i, q in enumerate(answerable) if i % 2 == 0]      # 16
+    test_ans = [q for i, q in enumerate(answerable) if i % 2 == 1]     # 16
+    dev_unans = [q for i, q in enumerate(unanswerable) if i % 2 == 0]  # 4
+    test_unans = [q for i, q in enumerate(unanswerable) if i % 2 == 1] # 4
 
-    unans_top_scores = []
-    abstained_correct = 0
-    for uq in unanswerable:
-        res = rag.search(uq, top_k=3)
-        top_s = res["results"][0]["rerankScore"]
-        unans_top_scores.append(top_s)
-        if top_s < abstention_threshold:
-            abstained_correct += 1
+    # Tune abstention threshold STRICTLY on DEV split (balanced accuracy / midpoint margin)
+    dev_ans_scores = [rag.search(q, top_k=3)["results"][0]["rerankScore"] for q, _, _ in dev_ans]
+    dev_unans_scores = [rag.search(q, top_k=3)["results"][0]["rerankScore"] for q in dev_unans]
+    best_t = 0.55
+    best_score = -1.0
+    for cand in np.linspace(0.35, 0.80, 46):
+        tpr_abstain = sum(1 for s in dev_unans_scores if s < cand) / max(1, len(dev_unans_scores))
+        tnr_keep = sum(1 for s in dev_ans_scores if s >= cand) / max(1, len(dev_ans_scores))
+        bal = 0.5 * (tpr_abstain + tnr_keep)
+        if bal > best_score:
+            best_score = bal
+            best_t = float(cand)
+    tuned_threshold = round(best_t, 3)
 
-    # False abstentions on answerable queries at the same threshold
-    false_abstentions = sum(1 for s in answerable_top_scores if s < abstention_threshold)
+    dev_metrics = _score_queries(rag, dev_ans, dev_unans, tuned_threshold)
+    test_metrics = _score_queries(rag, test_ans, test_unans, tuned_threshold)
 
     return {
         "evalQueriesTotal": len(answerable) + len(unanswerable),
         "answerableQueries": len(answerable),
         "unanswerableQueries": len(unanswerable),
-        "hitRateAt1": round(hit1 / len(answerable), 4),
-        "hitRateAt3": round(hit3 / len(answerable), 4),
-        "mrrAt3": round(rr_sum / len(answerable), 4),
+        "splitMethod": "50/50 stratified dev (20) / held-out test (20); abstention threshold tuned on dev only",
+        "abstentionThresholdDevTuned": tuned_threshold,
         "faithfulnessMethod": "lexical_token_overlap",
-        "meanFaithfulness": round(float(np.mean(faithfulness_scores)), 4),
-        "abstentionThreshold": abstention_threshold,
-        "unanswerableAbstentionRate": round(abstained_correct / len(unanswerable), 4),
-        "answerableFalseAbstentionRate": round(false_abstentions / len(answerable), 4),
-        "meanAnswerableTopScore": round(float(np.mean(answerable_top_scores)), 4),
-        "meanUnanswerableTopScore": round(float(np.mean(unans_top_scores)), 4),
+        "dev": dev_metrics,
+        "test": test_metrics,
+        # Top-level summary points strictly to HELD-OUT TEST split (never dev!)
+        "hitRateAt1": test_metrics["hitRateAt1"],
+        "hitRateAt3": test_metrics["hitRateAt3"],
+        "mrrAt3": test_metrics["mrrAt3"],
+        "meanFaithfulness": test_metrics["meanLexicalFaithfulness"],
+        "unanswerableAbstentionRate": test_metrics["unanswerableAbstentionRate"],
+        "answerableFalseAbstentionRate": test_metrics["answerableFalseAbstentionRate"],
         "corpusChunks": len(rag.chunks),
         "backend": rag.backend,
     }

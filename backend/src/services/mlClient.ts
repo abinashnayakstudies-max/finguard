@@ -146,7 +146,7 @@ function computeLocalParityScore(event: UpiEvent): MlScoreResult {
       toValue: score,
       projectedScore: score,
       deltaScore: 0,
-      change: "Transaction sits well below Nudge threshold (0.35)",
+      change: "Transaction sits well below Nudge threshold (0.55)",
     });
   }
 

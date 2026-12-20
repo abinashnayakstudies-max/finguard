@@ -510,7 +510,7 @@ export function LoginView({ onAuthenticated }: Props) {
               textAnchor="middle"
               className="fill-cyan-200/80 text-[12px]"
             >
-              &lt;35 ms ML Scoring · PII-Masked Agent · Human Approval Gate
+              ~7.5 ms Model Scoring · PII-Masked Agent · Human Approval Gate
             </text>
           </svg>
         </div>

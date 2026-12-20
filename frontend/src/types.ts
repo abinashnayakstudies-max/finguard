@@ -263,18 +263,29 @@ export interface MetricsResponse {
         note?: string;
       };
     };
-    leaveOneTypologyOut?: {
-      heldOutTypology: string;
+    leaveOneTypologyOut?: Array<{
+      heldOut: string;
       excludedTrainRows: number;
       testUnseenCount: number;
+      fullModelRecallAtTHold: number;
+      unseenRecallAtTHold: number;
+      dropPtsAtTHold: number;
+      unseenRecallAtTNudge: number;
       seenFraudRecallAtTHold: number;
-      unseenSimSwapRecallAtTHold: number;
-      unseenSimSwapRecallAtTNudge: number;
-      fullModelSimSwapRecallAtTHold: number;
-      lotoOverallPrAuc: number;
-      fullModelPrAuc: number;
+      overallPrAuc: number;
+    }>;
+    bootstrapCIs?: {
+      iterations: number;
+      testFraudCount: number;
+      hgbPrAuc: { mean: number; ci95Low: number; ci95High: number };
+      lrPrAuc: { mean: number; ci95Low: number; ci95High: number };
+      deltaHgbMinusLrPrAuc: { mean: number; ci95Low: number; ci95High: number };
+      hgbRecallAtTHold: { mean: number; ci95Low: number; ci95High: number };
+      note: string;
     };
     calibration?: {
+      decision?: string;
+      note?: string;
       raw: {
         brierScore: number;
         ece: number;

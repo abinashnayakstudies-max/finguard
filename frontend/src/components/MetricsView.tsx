@@ -44,7 +44,7 @@ export function MetricsView() {
           label: "Val-Tuned 3-Tier Thresholds",
           value: ev.thresholdTuning
             ? `${ev.thresholdTuning.tNudge} / ${ev.thresholdTuning.tHold}`
-            : "0.35 / 0.72",
+            : "0.55 / 0.70",
           sub: `Tuned on val split (${ev.dataset.valRows ?? 0} rows) · untouched test`,
           accent: "text-cyan-300",
         },
@@ -65,19 +65,19 @@ export function MetricsView() {
           accent: "text-amber-300",
         },
         {
-          label: "Zero-Shot Unseen SIM-Swap",
-          value: ev.leaveOneTypologyOut
-            ? `${(ev.leaveOneTypologyOut.unseenSimSwapRecallAtTHold * 100).toFixed(1)}%`
+          label: "HGB Recall @ t_hold (95% CI)",
+          value: ev.bootstrapCIs
+            ? `${(ev.bootstrapCIs.hgbRecallAtTHold.mean * 100).toFixed(1)}%`
             : "—",
-          sub: ev.leaveOneTypologyOut
-            ? `Full model: ${(ev.leaveOneTypologyOut.fullModelSimSwapRecallAtTHold * 100).toFixed(1)}% · seen: ${(ev.leaveOneTypologyOut.seenFraudRecallAtTHold * 100).toFixed(1)}%`
-            : "Leave-one-typology-out",
+          sub: ev.bootstrapCIs
+            ? `[${(ev.bootstrapCIs.hgbRecallAtTHold.ci95Low * 100).toFixed(1)}% – ${(ev.bootstrapCIs.hgbRecallAtTHold.ci95High * 100).toFixed(1)}%] (${ev.bootstrapCIs.testFraudCount} fraud)`
+            : "Bootstrap CI",
           accent: "text-rose-300",
         },
         {
-          label: `RAG (${ev.rag.evalQueriesTotal ?? 40} Queries)`,
+          label: "RAG Held-Out Test (20 Qs)",
           value: `${(ev.rag.hitRateAt3 * 100).toFixed(0)}% Hit@3`,
-          sub: `Lexical faith: ${(ev.rag.meanFaithfulness * 100).toFixed(1)}% · Abstain: ${((ev.rag.unanswerableAbstentionRate ?? 0) * 100).toFixed(0)}%`,
+          sub: `Lexical faith: ${(ev.rag.meanFaithfulness * 100).toFixed(1)}% · 20 dev / 20 test`,
           accent: "text-teal-300",
         },
       ]
@@ -176,6 +176,62 @@ export function MetricsView() {
         </div>
       )}
 
+      {/* Leave-One / Leave-Two-Typology-Out Table + Bootstrap CIs */}
+      {Array.isArray(ev?.leaveOneTypologyOut) && (
+        <div className="bg-[#0c1728]/90 border border-[#1b2c46] rounded-2xl p-5 space-y-3 overflow-hidden">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-sm font-bold text-white">
+              Leave-One &amp; Leave-Two-Typology-Out (Zero-Shot Generalization)
+            </h3>
+            {ev.bootstrapCIs && (
+              <span className="text-[11px] font-mono text-cyan-300">
+                HGB − LR ΔPR-AUC: {ev.bootstrapCIs.deltaHgbMinusLrPrAuc.mean >= 0 ? "+" : ""}
+                {ev.bootstrapCIs.deltaHgbMinusLrPrAuc.mean.toFixed(4)} [
+                {ev.bootstrapCIs.deltaHgbMinusLrPrAuc.ci95Low.toFixed(4)},{" "}
+                {ev.bootstrapCIs.deltaHgbMinusLrPrAuc.ci95High.toFixed(4)}]
+              </span>
+            )}
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs font-mono">
+              <thead>
+                <tr className="border-b border-[#1b2c46] text-[10px] font-sans uppercase tracking-wider text-slate-400">
+                  <th className="py-2 pr-4">Held-Out Typology</th>
+                  <th className="py-2 pr-4">Excl. Train</th>
+                  <th className="py-2 pr-4">Test Unseen</th>
+                  <th className="py-2 pr-4">Full Recall</th>
+                  <th className="py-2 pr-4">Zero-Shot Recall</th>
+                  <th className="py-2">Drop</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#15243b]">
+                {ev.leaveOneTypologyOut.map((row) => (
+                  <tr key={row.heldOut}>
+                    <td className="py-2 pr-4 font-sans text-white font-medium">{row.heldOut}</td>
+                    <td className="py-2 pr-4 text-slate-300">{row.excludedTrainRows}</td>
+                    <td className="py-2 pr-4 text-slate-300">{row.testUnseenCount}</td>
+                    <td className="py-2 pr-4 text-teal-300">
+                      {(row.fullModelRecallAtTHold * 100).toFixed(1)}%
+                    </td>
+                    <td className="py-2 pr-4 text-cyan-300">
+                      {(row.unseenRecallAtTHold * 100).toFixed(1)}%
+                    </td>
+                    <td
+                      className={`py-2 font-bold ${
+                        row.dropPtsAtTHold < -5 ? "text-rose-300" : "text-slate-300"
+                      }`}
+                    >
+                      {row.dropPtsAtTHold >= 0 ? "+" : ""}
+                      {row.dropPtsAtTHold.toFixed(1)} pts
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
       {/* Reliability Curve (Calibration) + Misleading Explanation */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         {ev?.calibration && (
@@ -226,7 +282,7 @@ export function MetricsView() {
                 Empirical Fraud Rate
               </text>
             </svg>
-            <div className="flex gap-4 text-[11px] text-slate-300 font-mono">
+            <div className="flex flex-wrap gap-4 text-[11px] text-slate-300 font-mono">
               <span className="inline-flex items-center gap-1.5">
                 <span className="w-2.5 h-2.5 rounded-full bg-amber-400" /> Raw (Brier {ev.calibration.raw.brierScore})
               </span>
@@ -234,6 +290,9 @@ export function MetricsView() {
                 <span className="w-2.5 h-2.5 rounded-full bg-teal-400" /> Platt Val-Fit (Brier {ev.calibration.plattSigmoidValFit.brierScore})
               </span>
             </div>
+            {ev.calibration.note && (
+              <p className="text-[11px] text-slate-400">{ev.calibration.note}</p>
+            )}
           </div>
         )}
 

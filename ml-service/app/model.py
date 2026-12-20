@@ -114,7 +114,7 @@ def load_model_bundle() -> Tuple[Dict, Dict]:
     if not MODEL_PATH.exists() or not BASELINE_STATS_PATH.exists():
         from data.generate_data import generate_dataset
 
-        df = generate_dataset(n_samples=12_000)
+        df = generate_dataset(n_samples=14_000)
         train_df = df[df["split"] == "train"]
         payload, _, stats = train_and_save(train_df)
         return payload, stats

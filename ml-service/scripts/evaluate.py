@@ -268,24 +268,74 @@ def main() -> None:
         "realKagglePaysim": eval_real_paysim_if_provided(Path(args.paysim_csv) if args.paysim_csv else None),
     }
 
-    # 6. Leave-One-Typology-Out: hold out ALL `sim_swap_takeover` from training!
-    loto_train = train_df[train_df["typology"] != "sim_swap_takeover"].reset_index(drop=True)
-    loto_clf, _ = _build_estimator()
-    loto_clf.fit(loto_train[FEATURE_NAMES].to_numpy(float), loto_train["label"].to_numpy(int))
-    loto_probs = loto_clf.predict_proba(X_test)[:, 1]
-    unseen_mask = (test_df["typology"] == "sim_swap_takeover").to_numpy()
-    seen_fraud_mask = ((test_df["label"] == 1) & (~unseen_mask)).to_numpy()
+    # 6. Leave-One-Typology-Out for EVERY typology + Leave-Two-Out (mule_ring + sim_swap_takeover)
+    holdout_experiments = [
+        ("mule_ring", ["mule_ring"]),
+        ("structuring", ["structuring"]),
+        ("sim_swap_takeover", ["sim_swap_takeover"]),
+        ("social_engineering", ["social_engineering"]),
+        ("mule_ring + sim_swap_takeover", ["mule_ring", "sim_swap_takeover"]),
+    ]
+    loto_table = []
+    for label, held_list in holdout_experiments:
+        tr_sub = train_df[~train_df["typology"].isin(held_list)].reset_index(drop=True)
+        clf_sub, _ = _build_estimator()
+        clf_sub.fit(tr_sub[FEATURE_NAMES].to_numpy(float), tr_sub["label"].to_numpy(int))
+        sub_probs = clf_sub.predict_proba(X_test)[:, 1]
+        unseen_m = test_df["typology"].isin(held_list).to_numpy()
+        seen_m = ((test_df["label"] == 1) & (~unseen_m)).to_numpy()
+        full_r = float((primary_test_probs[unseen_m] >= t_hold).mean()) if unseen_m.any() else 0.0
+        unseen_r = float((sub_probs[unseen_m] >= t_hold).mean()) if unseen_m.any() else 0.0
+        unseen_nudge = float((sub_probs[unseen_m] >= t_nudge).mean()) if unseen_m.any() else 0.0
+        seen_r = float((sub_probs[seen_m] >= t_hold).mean()) if seen_m.any() else 0.0
+        loto_table.append({
+            "heldOut": label,
+            "excludedTrainRows": int(train_df["typology"].isin(held_list).sum()),
+            "testUnseenCount": int(unseen_m.sum()),
+            "fullModelRecallAtTHold": round(full_r, 4),
+            "unseenRecallAtTHold": round(unseen_r, 4),
+            "dropPtsAtTHold": round((unseen_r - full_r) * 100.0, 2),
+            "unseenRecallAtTNudge": round(unseen_nudge, 4),
+            "seenFraudRecallAtTHold": round(seen_r, 4),
+            "overallPrAuc": round(float(average_precision_score(y_test, sub_probs)), 4),
+        })
 
-    loto_result = {
-        "heldOutTypology": "sim_swap_takeover",
-        "excludedTrainRows": int((train_df["typology"] == "sim_swap_takeover").sum()),
-        "testUnseenCount": int(unseen_mask.sum()),
-        "seenFraudRecallAtTHold": round(float((loto_probs[seen_fraud_mask] >= t_hold).mean()), 4) if seen_fraud_mask.any() else 0.0,
-        "unseenSimSwapRecallAtTHold": round(float((loto_probs[unseen_mask] >= t_hold).mean()), 4) if unseen_mask.any() else 0.0,
-        "unseenSimSwapRecallAtTNudge": round(float((loto_probs[unseen_mask] >= t_nudge).mean()), 4) if unseen_mask.any() else 0.0,
-        "fullModelSimSwapRecallAtTHold": round(float((primary_test_probs[unseen_mask] >= t_hold).mean()), 4) if unseen_mask.any() else 0.0,
-        "lotoOverallPrAuc": round(float(average_precision_score(y_test, loto_probs)), 4),
-        "fullModelPrAuc": round(float(average_precision_score(y_test, primary_test_probs)), 4),
+    # 6b. Paired bootstrap 95% confidence intervals (n=500) on held-out TEST split
+    rng_boot = np.random.default_rng(123)
+    n_boot = 500
+    boot_hgb_pr = []
+    boot_lr_pr = []
+    boot_delta_pr = []
+    boot_hgb_rec = []
+    for _ in range(n_boot):
+        idx = rng_boot.integers(0, len(y_test), size=len(y_test))
+        yb = y_test[idx]
+        if yb.sum() == 0 or yb.sum() == len(yb):
+            continue
+        hp = float(average_precision_score(yb, primary_test_probs[idx]))
+        lp = float(average_precision_score(yb, lr_probs[idx]))
+        hr = float((primary_test_probs[idx][yb == 1] >= t_hold).mean())
+        boot_hgb_pr.append(hp)
+        boot_lr_pr.append(lp)
+        boot_delta_pr.append(hp - lp)
+        boot_hgb_rec.append(hr)
+
+    def _ci(arr: List[float]) -> Dict[str, float]:
+        a = np.array(arr, float)
+        return {
+            "mean": round(float(a.mean()), 4),
+            "ci95Low": round(float(np.percentile(a, 2.5)), 4),
+            "ci95High": round(float(np.percentile(a, 97.5)), 4),
+        }
+
+    bootstrap_cis = {
+        "iterations": n_boot,
+        "testFraudCount": int((y_test == 1).sum()),
+        "hgbPrAuc": _ci(boot_hgb_pr),
+        "lrPrAuc": _ci(boot_lr_pr),
+        "deltaHgbMinusLrPrAuc": _ci(boot_delta_pr),
+        "hgbRecallAtTHold": _ci(boot_hgb_rec),
+        "note": "Paired bootstrap CI across identical resampled test sets. If delta CI crosses 0, HGB vs LR difference is within sampling noise.",
     }
 
     # 7. Probability calibration (raw vs Platt sigmoid scaling fit strictly on validation set)
@@ -298,6 +348,9 @@ def main() -> None:
     platt_lr.fit(_to_logit(primary_val_probs), y_val)
     cal_test_probs = platt_lr.predict_proba(_to_logit(primary_test_probs))[:, 1]
     platt_cal = reliability_curve(y_test, cal_test_probs, n_bins=10)
+    calibration_decision = (
+        "kept_raw" if raw_cal["ece"] <= platt_cal["ece"] else "platt_recommended"
+    )
 
     # 8. Permutation Feature Importance vs Mean |SHAP| + 1 real misleading explanation
     perm = permutation_importance(primary_model, X_test[:1000], y_test[:1000], scoring="average_precision", n_repeats=5, random_state=42)
@@ -320,10 +373,10 @@ def main() -> None:
         })
     importance_compare.sort(key=lambda r: r["permutationPrAucDrop"], reverse=True)
 
-    # Find a REAL error / surprising explanation on test set (FP or FN with strongest attribution)
+    # Find a REAL error / surprising explanation on test set (FP or FN at tuned thresholds)
     misleading_example = None
-    fp_indices = np.where((y_test == 0) & (primary_test_probs >= 0.35))[0]
-    fn_indices = np.where((y_test == 1) & (primary_test_probs < 0.72))[0]
+    fp_indices = np.where((y_test == 0) & (primary_test_probs >= t_nudge))[0]
+    fn_indices = np.where((y_test == 1) & (primary_test_probs < t_hold))[0]
     target_idx = int(fp_indices[0]) if len(fp_indices) > 0 else (int(fn_indices[0]) if len(fn_indices) > 0 else 0)
     ex_row = {f: float(test_df.iloc[target_idx][f]) for f in FEATURE_NAMES}
     ex_exp = explain_prediction(primary_model, ex_row, baseline_stats, top_k=3)
@@ -388,8 +441,15 @@ def main() -> None:
         },
         "modelComparison": comparison,
         "paysimCoreAblation": paysim_core_ablation,
-        "leaveOneTypologyOut": loto_result,
+        "leaveOneTypologyOut": loto_table,
+        "bootstrapCIs": bootstrap_cis,
         "calibration": {
+            "decision": calibration_decision,
+            "note": (
+                "Raw scores were already well calibrated on synthetic data (lower/equal ECE), so raw probabilities are kept."
+                if calibration_decision == "kept_raw"
+                else "Platt sigmoid reduced ECE on the held-out test split."
+            ),
             "raw": raw_cal,
             "plattSigmoidValFit": platt_cal,
         },
@@ -429,12 +489,21 @@ def main() -> None:
     for row in comparison:
         print(f"  {row['model']:40s} PR-AUC={row['prAuc']:.4f} ROC={row['rocAuc']:.4f} R@80P={row['recallAt80Precision']:.4f} Brier={row['brierScore']:.5f} p95={row['modelScoringP95Ms']}ms")
     print(f"\nPaySim-core-only (3 feats): PR-AUC={paysim_core_ablation['prAuc']:.4f} ROC={paysim_core_ablation['rocAuc']:.4f}")
-    print(f"LOTO unseen sim_swap_takeover: seenR@tHold={loto_result['seenFraudRecallAtTHold']:.3f} vs unseenR@tHold={loto_result['unseenSimSwapRecallAtTHold']:.3f} (fullModel={loto_result['fullModelSimSwapRecallAtTHold']:.3f})")
-    print(f"Calibration: raw Brier={raw_cal['brierScore']:.5f} ECE={raw_cal['ece']:.5f} | platt Brier={platt_cal['brierScore']:.5f} ECE={platt_cal['ece']:.5f}")
+    print("\n--- Leave-One/Two-Typology-Out Table ---")
+    for row in loto_table:
+        print(f"  {row['heldOut']:30s} excl={row['excludedTrainRows']:3d} test={row['testUnseenCount']:2d} full={row['fullModelRecallAtTHold']:.3f} unseen={row['unseenRecallAtTHold']:.3f} ({row['dropPtsAtTHold']:+.1f} pts) @nudge={row['unseenRecallAtTNudge']:.3f}")
+    print(f"\nBootstrap 95% CIs ({n_boot} resamples, {bootstrap_cis['testFraudCount']} test fraud):")
+    print(f"  HGB PR-AUC:   {bootstrap_cis['hgbPrAuc']}")
+    print(f"  LR  PR-AUC:   {bootstrap_cis['lrPrAuc']}")
+    print(f"  HGB - LR Δ:   {bootstrap_cis['deltaHgbMinusLrPrAuc']}")
+    print(f"  HGB R@tHold:  {bootstrap_cis['hgbRecallAtTHold']}")
+    print(f"Calibration ({calibration_decision}): raw Brier={raw_cal['brierScore']:.5f} ECE={raw_cal['ece']:.5f} | platt Brier={platt_cal['brierScore']:.5f} ECE={platt_cal['ece']:.5f}")
     print(f"Latency: model scoring p50={gb_lat['p50Ms']}ms p95={gb_lat['p95Ms']}ms | end-to-end w/ SHAP p50={e2e_p50}ms p95={e2e_p95}ms")
     print(f"Test routing counts: {routing_test}")
     print(f"Misleading example: {misleading_example['caseType']} ({misleading_example['typology']}) prob={misleading_example['predictedProb']}")
-    print(f"RAG 40-query: Hit@1={rag_metrics['hitRateAt1']:.2%} Hit@3={rag_metrics['hitRateAt3']:.2%} MRR@3={rag_metrics['mrrAt3']:.3f} lexicalFaith={rag_metrics['meanFaithfulness']:.2%} unansAbstain={rag_metrics['unanswerableAbstentionRate']:.2%}")
+    print(f"RAG 40-query (dev 20 / test 20, dev-tuned t={rag_metrics['abstentionThresholdDevTuned']}):")
+    print(f"  DEV : {rag_metrics['dev']}")
+    print(f"  TEST: {rag_metrics['test']}")
     print(f"Saved metrics to {metrics_path}")
 
 

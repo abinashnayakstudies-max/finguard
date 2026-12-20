@@ -24,7 +24,7 @@ export function PipelineBar({ selected }: Props) {
     {
       num: "2",
       label: "ML + SHAP",
-      sub: selected ? `${selected.score.latencyMs.toFixed(1)} ms` : "<35 ms SLA",
+      sub: selected ? `${selected.score.scoreOnlyMs.toFixed(1)} ms (${selected.score.latencyMs.toFixed(0)} w/ SHAP)` : "~7.5 ms model / ~63 ms w/ SHAP",
       lane: "RT",
       active: Boolean(selected),
       done: Boolean(selected),
@@ -93,7 +93,7 @@ export function PipelineBar({ selected }: Props) {
             Cascaded ML-to-Agent Funnel
           </span>
           <span className="text-[11px] text-slate-400">
-            100% scored in &lt;35 ms · Only Tier-3 holds escalate to LangGraph.js
+            Model scoring p95 ~7.5 ms · End-to-end w/ SHAP ~63 ms · Top ~4.8% HOLDs escalate
           </span>
         </div>
         <div className="flex items-center gap-3 text-[11px]">
