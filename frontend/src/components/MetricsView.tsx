@@ -260,10 +260,23 @@ export function MetricsView() {
             </table>
           </div>
           <p className="text-[11px] text-slate-400 leading-relaxed">
-            Chronological <span className="font-mono text-slate-300">step</span> split (70% train / 30% future test) on{" "}
-            <span className="font-mono text-slate-300">{realPaysim.csvPath}</span>. PaySim is a mobile-money simulator
-            where fraud often drains 100% of <span className="font-mono">oldbalanceOrg</span>, explaining why it scores
-            higher than our synthetic 3-feature ablation — still not live NPCI UPI traffic.
+            Scanned all{" "}
+            <span className="font-mono text-slate-200">
+              {(realPaysim.rowsTotalCsv ?? 6362620).toLocaleString()}
+            </span>{" "}
+            rows of <span className="font-mono text-slate-300">{realPaysim.csvPath}</span> and evaluated on the{" "}
+            <span className="font-mono text-slate-200">
+              {realPaysim.rowsUsedTransferCashOut?.toLocaleString()}
+            </span>{" "}
+            <span className="font-mono">TRANSFER</span>/<span className="font-mono">CASH_OUT</span> rows containing{" "}
+            <strong>100% ({realPaysim.fraudCountTotal?.toLocaleString() ?? "8,213"})</strong> of fraud —{" "}
+            <span className="font-mono">
+              {(realPaysim.rowsExcludedZeroFraud ?? 3592211).toLocaleString()}
+            </span>{" "}
+            <span className="font-mono">PAYMENT</span>/<span className="font-mono">CASH_IN</span>/
+            <span className="font-mono">DEBIT</span> rows have <strong>0 fraud</strong>. Chronological{" "}
+            <span className="font-mono text-slate-300">step</span> split (70% train / 30% future test). PaySim is a
+            mobile-money simulator, not live NPCI UPI traffic.
           </p>
         </div>
       )}

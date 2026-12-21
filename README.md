@@ -88,7 +88,9 @@ Evaluated on a **strict chronological split** by monotonic `timestamp_step` (`14
 
 Assuming **`₹15,000` missed fraud loss (`FN`)** vs **`₹400` false hold friction/review cost (`FP`)**, the optimal hold threshold shifts to **`t = 0.45`**, minimizing expected loss to **`₹1,619,286 / 10k tx`** (`FP = 46`, `FN = 29`).
 
-### 3. PaySim-Core Ablation & Real Kaggle PaySim (`2.77M` Rows)
+### 3. PaySim-Core Ablation & Real Kaggle PaySim (`6.36M` Scanned → `2.77M` Fraud-Bearing Rows)
+
+All **`6,362,620`** rows of Kaggle PaySim are scanned. Following standard PaySim practice, we evaluate on the **`2,770,409` `TRANSFER` + `CASH_OUT` rows** because they contain **100% (`8,213 / 8,213`)** of all fraud cases — the other **`3,592,211`** rows (`PAYMENT`: `2,151,495`, `CASH_IN`: `1,399,284`, `DEBIT`: `41,432`) have **`0` fraud** (excluding them makes the benchmark *harder*, not easier):
 
 | Benchmark & Feature Set | Rows / Test Fraud | PR-AUC | ROC-AUC | Recall @ 80%P | Takeaway |
 | :--- | :---: | :---: | :---: | :---: | :--- |

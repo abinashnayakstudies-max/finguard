@@ -138,7 +138,14 @@ def eval_real_paysim_if_provided(csv_path: Path | None) -> Dict:
         csv_path,
         usecols=["step", "type", "amount", "oldbalanceOrg", "newbalanceOrig", "isFraud"],
     )
+    total_csv_rows = int(len(pdf))
+    type_summary = pdf.groupby("type")["isFraud"].agg(["count", "sum"])
+    fraud_by_type = {
+        str(t): {"rows": int(r["count"]), "fraud": int(r["sum"])}
+        for t, r in type_summary.iterrows()
+    }
     pdf = pdf[pdf["type"].isin(["TRANSFER", "CASH_OUT"])].sort_values("step").reset_index(drop=True)
+    excluded_zero_fraud = total_csv_rows - int(len(pdf))
     pdf["log_amount"] = np.log1p(pdf["amount"].clip(lower=0))
     pdf["log_old_balance_orig"] = np.log1p(pdf["oldbalanceOrg"].clip(lower=0))
     pdf["balance_drain_ratio"] = np.where(
@@ -166,7 +173,10 @@ def eval_real_paysim_if_provided(csv_path: Path | None) -> Dict:
     return {
         "status": "evaluated",
         "csvPath": str(csv_path.name),
+        "rowsTotalCsv": total_csv_rows,
         "rowsUsedTransferCashOut": int(len(pdf)),
+        "rowsExcludedZeroFraud": excluded_zero_fraud,
+        "fraudByType": fraud_by_type,
         "fraudCountTotal": int(pdf["isFraud"].sum()),
         "fraudCountTest": int(y_t.sum()),
         "fraudRateTestPct": round(float(y_t.mean() * 100.0), 4),

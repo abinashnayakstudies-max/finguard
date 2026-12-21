@@ -45,7 +45,13 @@ All features are computed strictly **before settlement** (`< t_tx`), excluding `
 
 - **Paired Bootstrap CI (Clean, 500 resamples, `n_fraud = 137`):** `Δ PR-AUC (HGB − LR) = +0.0047 [-0.0059, +0.0154]` (crosses zero → boosting vs LR gap is within sampling noise on clean synthetic data; LR is a strong choice for ultra-low-latency paths).
 - **PaySim-Core-Only Ablation (Synthetic):** Using only `log_amount`, `amount_vs_avg_ratio`, and `balance_drain_ratio` on our synthetic dataset achieves **`PR-AUC 0.4646`**. The synthetic behavioral signals account for nearly all of the lift to `0.9920`.
-- **Real Kaggle PaySim Benchmark (`2,770,409` `TRANSFER`/`CASH_OUT` rows, `4,580` future test fraud, `0.55%` test rate):**
+- **Real Kaggle PaySim Benchmark (`6,362,620` total rows scanned → `2,770,409` `TRANSFER`/`CASH_OUT` rows containing 100% of `8,213` fraud; `4,580` future test fraud, `0.55%` test rate):**
+
+  | Transaction `type` | Rows | Fraud (`isFraud = 1`) | Included? |
+  | :--- | :---: | :---: | :---: |
+  | `CASH_OUT` | `2,237,500` | `4,116` | Yes |
+  | `TRANSFER` | `532,909` | `4,097` | Yes |
+  | `PAYMENT` / `CASH_IN` / `DEBIT` | `3,592,211` | **`0`** | Excluded (zero fraud; keeping them inflates ROC-AUC) |
 
   | Feature Set | PR-AUC | ROC-AUC | Recall @ 80%P | Notes |
   | :--- | :---: | :---: | :---: | :--- |

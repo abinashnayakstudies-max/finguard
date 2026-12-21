@@ -83,7 +83,16 @@
     "realKagglePaysim": {
       "status": "evaluated",
       "csvPath": "PS_20174392719_1491204439457_log.csv",
+      "rowsTotalCsv": 6362620,
       "rowsUsedTransferCashOut": 2770409,
+      "rowsExcludedZeroFraud": 3592211,
+      "fraudByType": {
+        "CASH_IN": { "rows": 1399284, "fraud": 0 },
+        "CASH_OUT": { "rows": 2237500, "fraud": 4116 },
+        "DEBIT": { "rows": 41432, "fraud": 0 },
+        "PAYMENT": { "rows": 2151495, "fraud": 0 },
+        "TRANSFER": { "rows": 532909, "fraud": 4097 }
+      },
       "fraudCountTotal": 8213,
       "fraudCountTest": 4580,
       "fraudRateTestPct": 0.5511,

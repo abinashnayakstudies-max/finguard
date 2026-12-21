@@ -262,7 +262,10 @@ export interface MetricsResponse {
         status: string;
         note?: string;
         csvPath?: string;
+        rowsTotalCsv?: number;
         rowsUsedTransferCashOut?: number;
+        rowsExcludedZeroFraud?: number;
+        fraudByType?: Record<string, { rows: number; fraud: number }>;
         fraudCountTotal?: number;
         fraudCountTest?: number;
         fraudRateTestPct?: number;
