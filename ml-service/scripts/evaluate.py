@@ -134,24 +134,57 @@ def eval_real_paysim_if_provided(csv_path: Path | None) -> Dict:
                 "Re-run with `python ml-service/scripts/evaluate.py --paysim-csv <path>` to evaluate on real PaySim."
             ),
         }
-    pdf = pd.read_csv(csv_path, usecols=["step", "type", "amount", "oldbalanceOrg", "newbalanceOrig", "isFraud"])
+    pdf = pd.read_csv(
+        csv_path,
+        usecols=["step", "type", "amount", "oldbalanceOrg", "newbalanceOrig", "isFraud"],
+    )
     pdf = pdf[pdf["type"].isin(["TRANSFER", "CASH_OUT"])].sort_values("step").reset_index(drop=True)
     pdf["log_amount"] = np.log1p(pdf["amount"].clip(lower=0))
-    pdf["balance_drain_ratio"] = np.where(pdf["oldbalanceOrg"] > 0, (pdf["amount"] / pdf["oldbalanceOrg"]).clip(0, 1), 1.0)
-    pdf["is_zero_after"] = (pdf["newbalanceOrig"] == 0).astype(float)
-    cols = ["log_amount", "balance_drain_ratio", "is_zero_after"]
+    pdf["log_old_balance_orig"] = np.log1p(pdf["oldbalanceOrg"].clip(lower=0))
+    pdf["balance_drain_ratio"] = np.where(
+        pdf["oldbalanceOrg"] > 0, (pdf["amount"] / pdf["oldbalanceOrg"]).clip(0, 1.0), 1.0
+    )
+    # Post-settlement field kept ONLY for a side-by-side leakage ablation diagnostic
+    pdf["is_zero_after_leaky"] = (pdf["newbalanceOrig"] == 0).astype(float)
+
     cut = int(len(pdf) * 0.70)
-    clf, eng = _build_estimator()
-    clf.fit(pdf[cols].iloc[:cut].to_numpy(float), pdf["isFraud"].iloc[:cut].to_numpy(int))
-    probs = clf.predict_proba(pdf[cols].iloc[cut:].to_numpy(float))[:, 1]
+    y_train = pdf["isFraud"].iloc[:cut].to_numpy(int)
     y_t = pdf["isFraud"].iloc[cut:].to_numpy(int)
+
+    # 1. Strict pre-settlement features (no newbalanceOrig leakage)
+    pre_cols = ["log_amount", "log_old_balance_orig", "balance_drain_ratio"]
+    clf_pre, eng = _build_estimator()
+    clf_pre.fit(pdf[pre_cols].iloc[:cut].to_numpy(float), y_train)
+    probs_pre = clf_pre.predict_proba(pdf[pre_cols].iloc[cut:].to_numpy(float))[:, 1]
+
+    # 2. Diagnostic comparison INCLUDING post-settlement newbalanceOrig (known PaySim shortcut)
+    leaky_cols = pre_cols + ["is_zero_after_leaky"]
+    clf_leaky, _ = _build_estimator()
+    clf_leaky.fit(pdf[leaky_cols].iloc[:cut].to_numpy(float), y_train)
+    probs_leaky = clf_leaky.predict_proba(pdf[leaky_cols].iloc[cut:].to_numpy(float))[:, 1]
+
     return {
         "status": "evaluated",
-        "rowsUsed": int(len(pdf)),
+        "csvPath": str(csv_path.name),
+        "rowsUsedTransferCashOut": int(len(pdf)),
+        "fraudCountTotal": int(pdf["isFraud"].sum()),
+        "fraudCountTest": int(y_t.sum()),
+        "fraudRateTestPct": round(float(y_t.mean() * 100.0), 4),
+        "splitMethod": "chronological by step (70% train / 30% future test)",
         "engine": eng,
-        "prAuc": round(float(average_precision_score(y_t, probs)), 4),
-        "rocAuc": round(float(roc_auc_score(y_t, probs)), 4),
-        "recallAt80Precision": round(recall_at_precision(y_t, probs, 0.80), 4),
+        "preSettlementOnly": {
+            "features": pre_cols,
+            "prAuc": round(float(average_precision_score(y_t, probs_pre)), 4),
+            "rocAuc": round(float(roc_auc_score(y_t, probs_pre)), 4),
+            "recallAt80Precision": round(recall_at_precision(y_t, probs_pre, 0.80), 4),
+        },
+        "withPostSettlementNewBalanceOrigLeakyDiagnostic": {
+            "features": leaky_cols,
+            "prAuc": round(float(average_precision_score(y_t, probs_leaky)), 4),
+            "rocAuc": round(float(roc_auc_score(y_t, probs_leaky)), 4),
+            "recallAt80Precision": round(recall_at_precision(y_t, probs_leaky, 0.80), 4),
+            "warning": "Includes post-tx newbalanceOrig; inflated by PaySim simulator balance-zeroing quirk.",
+        },
     }
 
 
@@ -489,6 +522,15 @@ def main() -> None:
     for row in comparison:
         print(f"  {row['model']:40s} PR-AUC={row['prAuc']:.4f} ROC={row['rocAuc']:.4f} R@80P={row['recallAt80Precision']:.4f} Brier={row['brierScore']:.5f} p95={row['modelScoringP95Ms']}ms")
     print(f"\nPaySim-core-only (3 feats): PR-AUC={paysim_core_ablation['prAuc']:.4f} ROC={paysim_core_ablation['rocAuc']:.4f}")
+    real_ps = paysim_core_ablation["realKagglePaysim"]
+    if real_ps.get("status") == "evaluated":
+        pre = real_ps["preSettlementOnly"]
+        lk = real_ps["withPostSettlementNewBalanceOrigLeakyDiagnostic"]
+        print(f"Real Kaggle PaySim ({real_ps['rowsUsedTransferCashOut']} TRANSFER/CASH_OUT rows, {real_ps['fraudCountTest']} test fraud):")
+        print(f"  Pre-settlement only : PR-AUC={pre['prAuc']:.4f} ROC={pre['rocAuc']:.4f} R@80P={pre['recallAt80Precision']:.4f}")
+        print(f"  Leaky (+newbalance) : PR-AUC={lk['prAuc']:.4f} ROC={lk['rocAuc']:.4f} R@80P={lk['recallAt80Precision']:.4f}")
+    else:
+        print(f"Real Kaggle PaySim: {real_ps['status']} (pass --paysim-csv <path>)")
     print("\n--- Leave-One/Two-Typology-Out Table ---")
     for row in loto_table:
         print(f"  {row['heldOut']:30s} excl={row['excludedTrainRows']:3d} test={row['testUnseenCount']:2d} full={row['fullModelRecallAtTHold']:.3f} unseen={row['unseenRecallAtTHold']:.3f} ({row['dropPtsAtTHold']:+.1f} pts) @nudge={row['unseenRecallAtTNudge']:.3f}")
