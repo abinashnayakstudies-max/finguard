@@ -1,0 +1,74 @@
+import crypto from "crypto";
+import { NextFunction, Request, Response } from "express";
+
+/**
+ * Attaches an X-Request-Id header and emits structured single-line JSON logs
+ * suitable for Render / Datadog / CloudWatch log aggregation.
+ */
+export function requestLogger(req: Request, res: Response, next: NextFunction): void {
+  const incomingId = typeof req.headers["x-request-id"] === "string" ? req.headers["x-request-id"].trim() : "";
+  const reqId = incomingId || `fg-${crypto.randomBytes(6).toString("hex")}`;
+  res.setHeader("X-Request-Id", reqId);
+  (req as Request & { reqId?: string }).reqId = reqId;
+
+  const start = performance.now();
+  res.on("finish", () => {
+    // Skip noisy SSE stream keep-alive close logs during tests
+    if (process.env.SUPPRESS_REQUEST_LOGS === "true") return;
+    const entry = {
+      ts: new Date().toISOString(),
+      level: res.statusCode >= 500 ? "error" : res.statusCode >= 400 ? "warn" : "info",
+      reqId,
+      method: req.method,
+      path: req.originalUrl,
+      status: res.statusCode,
+      durationMs: Number((performance.now() - start).toFixed(2)),
+    };
+    console.log(JSON.stringify(entry));
+  });
+  next();
+}
+
+interface Bucket {
+  timestamps: number[];
+}
+
+/**
+ * Zero-dependency in-memory sliding-window rate limiter.
+ * Returns HTTP 429 + Retry-After when a client exceeds `max` requests per `windowMs`.
+ */
+export function createRateLimiter(opts: { windowMs: number; max: number; name?: string }) {
+  const buckets = new Map<string, Bucket>();
+
+  return (req: Request, res: Response, next: NextFunction): void => {
+    if (process.env.DISABLE_RATE_LIMIT === "true") {
+      next();
+      return;
+    }
+    const now = Date.now();
+    const key = `${opts.name ?? "global"}:${req.ip || req.socket.remoteAddress || "unknown"}`;
+    const bucket = buckets.get(key) ?? { timestamps: [] };
+    bucket.timestamps = bucket.timestamps.filter((t) => now - t < opts.windowMs);
+
+    if (bucket.timestamps.length >= opts.max) {
+      const oldest = bucket.timestamps[0];
+      const retryAfterSec = Math.max(1, Math.ceil((opts.windowMs - (now - oldest)) / 1000));
+      res.setHeader("Retry-After", String(retryAfterSec));
+      res.status(429).json({
+        error: "Too many requests. Please slow down and try again.",
+        retryAfterSec,
+      });
+      return;
+    }
+
+    bucket.timestamps.push(now);
+    buckets.set(key, bucket);
+
+    // Lightweight periodic cap so memory stays bounded
+    if (buckets.size > 5000) {
+      const firstKey = buckets.keys().next().value;
+      if (firstKey) buckets.delete(firstKey);
+    }
+    next();
+  };
+}

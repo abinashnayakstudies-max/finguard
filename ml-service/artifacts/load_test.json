@@ -1,0 +1,14 @@
+{
+  "totalRequests": 200,
+  "concurrency": 20,
+  "succeeded201": 200,
+  "errorRatePct": 0.0,
+  "throughputReqPerSec": 52.5,
+  "durationSec": 3.81,
+  "latencyMs": {
+    "p50": 371.0,
+    "p95": 517.54,
+    "p99": 531.72
+  },
+  "mode": "node_backend_local_parity_scorer"
+}

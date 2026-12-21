@@ -22,12 +22,16 @@ build/
 # Local runtime state
 backend/data/runtime-*.json
 backend/data/users.json
+backend/data/feedback_labels.jsonl
 ml-service/data/*.csv
 ml-service/artifacts/*.pkl
 ml-service/artifacts/*.joblib
+ml-service/artifacts/.mplconfig/
 
-# Keep committed evaluation report so reviewers see real numbers
+# Keep committed evaluation reports so reviewers see real numbers
 !ml-service/artifacts/metrics.json
+!ml-service/artifacts/hard_eval.json
+!ml-service/artifacts/load_test.json
 
 # Logs & OS
 logs/

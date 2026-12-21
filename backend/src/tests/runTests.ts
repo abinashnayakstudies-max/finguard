@@ -6,14 +6,19 @@ import path from "node:path";
 import express from "express";
 import type { Server } from "node:http";
 
-// Isolate test storage so running `npm test` never clobbers the live dev store
+// Isolate test storage & feedback log so running `npm test` never clobbers live dev state
 const TEST_DATA_FILE = path.join(os.tmpdir(), `finguard-test-${process.pid}.json`);
+const TEST_FEEDBACK_FILE = path.join(os.tmpdir(), `finguard-feedback-${process.pid}.jsonl`);
 process.env.FINGUARD_DATA_FILE = TEST_DATA_FILE;
+process.env.FINGUARD_FEEDBACK_FILE = TEST_FEEDBACK_FILE;
+process.env.SUPPRESS_REQUEST_LOGS = "true";
 after(() => {
-  try {
-    if (fs.existsSync(TEST_DATA_FILE)) fs.unlinkSync(TEST_DATA_FILE);
-  } catch {
-    // ignore cleanup errors
+  for (const f of [TEST_DATA_FILE, TEST_FEEDBACK_FILE]) {
+    try {
+      if (fs.existsSync(f)) fs.unlinkSync(f);
+    } catch {
+      // ignore cleanup errors
+    }
   }
 });
 
@@ -26,6 +31,8 @@ import { buildBilingualNudge } from "../services/llmService";
 import { buildFiuIndStrPayload } from "../services/strExporter";
 import { queryPolicyRag, verifyFaithfulness } from "../services/ragService";
 import { apiRouter } from "../routes/api";
+import { requestLogger } from "../middleware/hardening";
+import { config } from "../config";
 import { store } from "../services/store";
 
 describe("PII Redaction Gateway (DPDP Act 2023)", () => {
@@ -150,6 +157,7 @@ describe("Hybrid Policy RAG & Faithfulness", () => {
 
 describe("HTTP REST & SSE API Integration Tests", () => {
   const app = express();
+  app.use(requestLogger);
   app.use(express.json());
   app.use("/api", apiRouter);
   let server: Server;
@@ -415,6 +423,87 @@ describe("HTTP REST & SSE API Integration Tests", () => {
 
     const audit = await fetch(`${baseUrl}/api/audit`).then((r) => r.json());
     assert.ok(audit.logs.length >= 11);
+
+    // 13. Verify X-Request-Id header is attached on every response
+    const healthResp = await fetch(`${baseUrl}/api/health`);
+    assert.ok(healthResp.headers.get("x-request-id")?.startsWith("fg-"));
+
+    // 14. Verify analyst decisions fed the JSONL retraining feedback loop
+    const fbStats = await fetch(`${baseUrl}/api/feedback/stats`).then((r) => r.json());
+    assert.equal(fbStats.totalLabels, 2);
+    assert.equal(fbStats.confirmedFraudLabels, 1);
+    assert.equal(fbStats.releasedFalsePositiveLabels, 1);
+    const fbJsonl = await fetch(`${baseUrl}/api/feedback/export`).then((r) => r.text());
+    assert.equal(fbJsonl.trim().split("\n").length, 2);
+
+    // 15. Failure test: ML service down -> graceful fallback to local_parity_scorer
+    const oldMlUrl = config.mlServiceUrl;
+    config.mlServiceUrl = "http://127.0.0.1:59999";
+    const downResp = await fetch(`${baseUrl}/api/check`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        amount: 22000,
+        senderAvgAmount30d: 1200,
+        payeeName: "DownTest Hub",
+        payeeVpa: "downtest@ybl",
+        hourOfDay: 2,
+        isNewPayee: true,
+        isCollectRequest: true,
+        screenShareActive: true,
+        payeeFanIn1h: 15,
+        payeePassThroughRatio: 0.9,
+      }),
+    });
+    config.mlServiceUrl = oldMlUrl;
+    assert.equal(downResp.status, 201);
+    const downData = await downResp.json();
+    assert.equal(downData.caseItem.score.scoringSource, "local_parity_scorer");
+
+    // 16. Malformed input validation tests across key endpoints
+    const badLoginReq = await fetch(`${baseUrl}/api/auth/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: "not-an-email", password: "" }),
+    });
+    assert.equal(badLoginReq.status, 400);
+
+    const badOtpFormat = await fetch(`${baseUrl}/api/auth/otp/verify`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: "user@gmail.com", otp: "abc" }),
+    });
+    assert.equal(badOtpFormat.status, 400);
+
+    const badChat = await fetch(`${baseUrl}/api/policy/chat`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ question: "hi" }),
+    });
+    assert.equal(badChat.status, 400);
+
+    const badDecision = await fetch(`${baseUrl}/api/cases/${muleId}/decision`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ decision: "DELETE_BANK" }),
+    });
+    assert.equal(badDecision.status, 400);
+
+    // 17. Rate limiter test on /api/auth/login (limit = 20/min; burst should hit 429)
+    let saw429 = false;
+    for (let i = 0; i < 24; i++) {
+      const r = await fetch(`${baseUrl}/api/auth/login`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: "analyst@finguard.ai", password: "wrong" }),
+      });
+      if (r.status === 429) {
+        saw429 = true;
+        assert.ok(r.headers.get("retry-after"));
+        break;
+      }
+    }
+    assert.equal(saw429, true, "expected rate limiter to return HTTP 429");
 
     // Clean test artifacts from local store
     store.clear();

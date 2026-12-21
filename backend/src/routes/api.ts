@@ -13,9 +13,14 @@ import { generatePolicyChatAnswer } from "../services/llmService";
 import { config } from "../config";
 import { authService } from "../services/auth";
 import { otpService } from "../services/otp";
+import { feedbackService } from "../services/feedback";
+import { createRateLimiter } from "../middleware/hardening";
 import { InvestigationCase, ScenarioType, UpiEvent } from "../types";
 
 export const apiRouter = Router();
+
+const authLimiter = createRateLimiter({ windowMs: 60_000, max: 20, name: "auth" });
+const checkLimiter = createRateLimiter({ windowMs: 60_000, max: 60, name: "check" });
 
 // Server-Sent Events subscribers for live dashboard updates
 const sseClients = new Set<Response>();
@@ -96,7 +101,7 @@ const LoginSchema = z.object({
   password: z.string().min(1).max(120),
 });
 
-apiRouter.post("/auth/otp/send", async (req: Request, res: Response) => {
+apiRouter.post("/auth/otp/send", authLimiter, async (req: Request, res: Response) => {
   const parsed = OtpSendSchema.safeParse(req.body ?? {});
   if (!parsed.success) return res.status(400).json({ error: "Please enter a valid Gmail or email address." });
   try {
@@ -111,7 +116,7 @@ apiRouter.post("/auth/otp/send", async (req: Request, res: Response) => {
   }
 });
 
-apiRouter.post("/auth/otp/verify", (req: Request, res: Response) => {
+apiRouter.post("/auth/otp/verify", authLimiter, (req: Request, res: Response) => {
   const parsed = OtpVerifySchema.safeParse(req.body ?? {});
   if (!parsed.success) return res.status(400).json({ error: "Please enter the 6-digit OTP code." });
   try {
@@ -126,7 +131,7 @@ apiRouter.post("/auth/otp/verify", (req: Request, res: Response) => {
   }
 });
 
-apiRouter.post("/auth/register", (req: Request, res: Response) => {
+apiRouter.post("/auth/register", authLimiter, (req: Request, res: Response) => {
   const parsed = RegisterSchema.safeParse(req.body ?? {});
   if (!parsed.success) return res.status(400).json({ error: "Please enter a valid name, email, and password (6+ chars)." });
   let emailVerified = false;
@@ -153,7 +158,7 @@ apiRouter.post("/auth/register", (req: Request, res: Response) => {
   }
 });
 
-apiRouter.post("/auth/login", (req: Request, res: Response) => {
+apiRouter.post("/auth/login", authLimiter, (req: Request, res: Response) => {
   const parsed = LoginSchema.safeParse(req.body ?? {});
   if (!parsed.success) return res.status(400).json({ error: "Please enter a valid email and password." });
   const result = authService.login(parsed.data.email, parsed.data.password);
@@ -238,7 +243,7 @@ const CustomCheckSchema = z.object({
   narration: z.string().max(160).default("Custom UPI payment check"),
 });
 
-apiRouter.post("/check", async (req: Request, res: Response) => {
+apiRouter.post("/check", checkLimiter, async (req: Request, res: Response) => {
   const parsed = CustomCheckSchema.safeParse(req.body ?? {});
   if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
 
@@ -353,6 +358,12 @@ apiRouter.post("/cases/:caseId/decision", (req: Request, res: Response) => {
   });
 
   store.saveCase(item);
+  const feedbackRec = feedbackService.recordDecision(
+    item,
+    parsed.data.decision,
+    parsed.data.approvedBy,
+    parsed.data.notes
+  );
   store.addAudit({
     auditId: `AUD-${Date.now().toString().slice(-6)}-${Math.floor(Math.random() * 900 + 100)}`,
     timestamp: now,
@@ -360,13 +371,23 @@ apiRouter.post("/cases/:caseId/decision", (req: Request, res: Response) => {
     txId: item.event.txId,
     actor: "HUMAN_ANALYST",
     action: parsed.data.decision,
-    details: `${parsed.data.approvedBy}: ${parsed.data.notes || "Reviewed SHAP, 2-hop graph, and policy citations."}`,
+    details: `${parsed.data.approvedBy}: ${parsed.data.notes || "Reviewed SHAP, 2-hop graph, and policy citations."} [Feedback label=${feedbackRec.label} queued]`,
     citedCirculars: item.citations.map((c) => c.circularId),
     piiMasked: true,
   });
 
   broadcast("case_updated", item);
-  return res.json({ caseItem: item });
+  return res.json({ caseItem: item, feedbackQueued: feedbackService.getStats() });
+});
+
+apiRouter.get("/feedback/stats", (_req: Request, res: Response) => {
+  res.json(feedbackService.getStats());
+});
+
+apiRouter.get("/feedback/export", (_req: Request, res: Response) => {
+  res.setHeader("Content-Type", "application/x-ndjson");
+  res.setHeader("Content-Disposition", "attachment; filename=finguard-feedback-labels.jsonl");
+  res.send(feedbackService.exportJsonl());
 });
 
 const DisputeSchema = z.object({

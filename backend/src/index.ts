@@ -1,10 +1,22 @@
 import express from "express";
 import cors from "cors";
 import { config } from "./config";
+import { requestLogger } from "./middleware/hardening";
 import { apiRouter, processAndBroadcastScenario } from "./routes/api";
 import { store } from "./services/store";
 
+// Fail fast in production if AUTH_SECRET is missing or left at the dev fallback
+if (
+  config.nodeEnv === "production" &&
+  (!process.env.AUTH_SECRET || process.env.AUTH_SECRET === "change-this-in-production" || process.env.AUTH_SECRET.length < 16)
+) {
+  console.error("FATAL: AUTH_SECRET must be set to a strong secret (16+ chars) when NODE_ENV=production.");
+  process.exit(1);
+}
+
 const app = express();
+
+app.use(requestLogger);
 
 app.use(
   cors({

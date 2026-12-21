@@ -1,0 +1,311 @@
+{
+  "engine": "hist_gradient_boosting",
+  "cleanPrAuc": {
+    "tunedRule": 0.8897,
+    "logisticRegression": 0.9875,
+    "boostedModel": 0.992
+  },
+  "hardNoisy5Seed": {
+    "seeds": [
+      11,
+      22,
+      33,
+      42,
+      77
+    ],
+    "labelNoiseRate": 0.012,
+    "extraFraudGenerators": [
+      "crypto_p2p_mule",
+      "dormant_burst"
+    ],
+    "tunedRuleMean": 0.4188,
+    "tunedRuleStd": 0.0362,
+    "logisticRegressionMean": 0.746,
+    "logisticRegressionStd": 0.0284,
+    "boostedModelMean": 0.7722,
+    "boostedModelStd": 0.0383
+  },
+  "dropCleanToHardPrAuc": 0.2198,
+  "hardThresholdReports": [
+    {
+      "threshold": 0.35,
+      "precision": 0.6316,
+      "recall": 0.8199,
+      "confusionMatrix": {
+        "tp": 132,
+        "fp": 77,
+        "tn": 2562,
+        "fn": 29
+      },
+      "alertsPer10kTx": 746.4
+    },
+    {
+      "threshold": 0.55,
+      "precision": 0.8355,
+      "recall": 0.7888,
+      "confusionMatrix": {
+        "tp": 127,
+        "fp": 25,
+        "tn": 2614,
+        "fn": 34
+      },
+      "alertsPer10kTx": 542.9
+    },
+    {
+      "threshold": 0.7,
+      "precision": 0.903,
+      "recall": 0.7516,
+      "confusionMatrix": {
+        "tp": 121,
+        "fp": 13,
+        "tn": 2626,
+        "fn": 40
+      },
+      "alertsPer10kTx": 478.6
+    },
+    {
+      "threshold": 0.72,
+      "precision": 0.9023,
+      "recall": 0.7453,
+      "confusionMatrix": {
+        "tp": 120,
+        "fp": 13,
+        "tn": 2626,
+        "fn": 41
+      },
+      "alertsPer10kTx": 475.0
+    }
+  ],
+  "costAnalysisHard": {
+    "assumptions": {
+      "costMissedFraudInr": 15000.0,
+      "costFalseHoldInr": 400.0
+    },
+    "optimalThreshold": 0.45,
+    "minExpectedLossPer10kInr": 1619286.0,
+    "curve": [
+      {
+        "threshold": 0.05,
+        "expectedLossPer10kInr": 2632857.0,
+        "fp": 1543,
+        "fn": 8
+      },
+      {
+        "threshold": 0.075,
+        "expectedLossPer10kInr": 2498571.0,
+        "fp": 1149,
+        "fn": 16
+      },
+      {
+        "threshold": 0.1,
+        "expectedLossPer10kInr": 2197143.0,
+        "fp": 863,
+        "fn": 18
+      },
+      {
+        "threshold": 0.125,
+        "expectedLossPer10kInr": 1947857.0,
+        "fp": 651,
+        "fn": 19
+      },
+      {
+        "threshold": 0.15,
+        "expectedLossPer10kInr": 1813571.0,
+        "fp": 482,
+        "fn": 21
+      },
+      {
+        "threshold": 0.175,
+        "expectedLossPer10kInr": 1704286.0,
+        "fp": 368,
+        "fn": 22
+      },
+      {
+        "threshold": 0.2,
+        "expectedLossPer10kInr": 1626429.0,
+        "fp": 276,
+        "fn": 23
+      },
+      {
+        "threshold": 0.225,
+        "expectedLossPer10kInr": 1632143.0,
+        "fp": 205,
+        "fn": 25
+      },
+      {
+        "threshold": 0.25,
+        "expectedLossPer10kInr": 1641429.0,
+        "fp": 174,
+        "fn": 26
+      },
+      {
+        "threshold": 0.275,
+        "expectedLossPer10kInr": 1697143.0,
+        "fp": 138,
+        "fn": 28
+      },
+      {
+        "threshold": 0.3,
+        "expectedLossPer10kInr": 1725000.0,
+        "fp": 120,
+        "fn": 29
+      },
+      {
+        "threshold": 0.325,
+        "expectedLossPer10kInr": 1689286.0,
+        "fp": 95,
+        "fn": 29
+      },
+      {
+        "threshold": 0.35,
+        "expectedLossPer10kInr": 1663571.0,
+        "fp": 77,
+        "fn": 29
+      },
+      {
+        "threshold": 0.375,
+        "expectedLossPer10kInr": 1653571.0,
+        "fp": 70,
+        "fn": 29
+      },
+      {
+        "threshold": 0.4,
+        "expectedLossPer10kInr": 1639286.0,
+        "fp": 60,
+        "fn": 29
+      },
+      {
+        "threshold": 0.425,
+        "expectedLossPer10kInr": 1627857.0,
+        "fp": 52,
+        "fn": 29
+      },
+      {
+        "threshold": 0.45,
+        "expectedLossPer10kInr": 1619286.0,
+        "fp": 46,
+        "fn": 29
+      },
+      {
+        "threshold": 0.475,
+        "expectedLossPer10kInr": 1661429.0,
+        "fp": 38,
+        "fn": 30
+      },
+      {
+        "threshold": 0.5,
+        "expectedLossPer10kInr": 1705000.0,
+        "fp": 31,
+        "fn": 31
+      },
+      {
+        "threshold": 0.525,
+        "expectedLossPer10kInr": 1807857.0,
+        "fp": 28,
+        "fn": 33
+      },
+      {
+        "threshold": 0.55,
+        "expectedLossPer10kInr": 1857143.0,
+        "fp": 25,
+        "fn": 34
+      },
+      {
+        "threshold": 0.575,
+        "expectedLossPer10kInr": 1909286.0,
+        "fp": 24,
+        "fn": 35
+      },
+      {
+        "threshold": 0.6,
+        "expectedLossPer10kInr": 1960000.0,
+        "fp": 22,
+        "fn": 36
+      },
+      {
+        "threshold": 0.625,
+        "expectedLossPer10kInr": 2007857.0,
+        "fp": 18,
+        "fn": 37
+      },
+      {
+        "threshold": 0.65,
+        "expectedLossPer10kInr": 2005000.0,
+        "fp": 16,
+        "fn": 37
+      },
+      {
+        "threshold": 0.675,
+        "expectedLossPer10kInr": 2057143.0,
+        "fp": 15,
+        "fn": 38
+      },
+      {
+        "threshold": 0.7,
+        "expectedLossPer10kInr": 2161429.0,
+        "fp": 13,
+        "fn": 40
+      },
+      {
+        "threshold": 0.725,
+        "expectedLossPer10kInr": 2268571.0,
+        "fp": 13,
+        "fn": 42
+      },
+      {
+        "threshold": 0.75,
+        "expectedLossPer10kInr": 2319286.0,
+        "fp": 11,
+        "fn": 43
+      },
+      {
+        "threshold": 0.775,
+        "expectedLossPer10kInr": 2370000.0,
+        "fp": 9,
+        "fn": 44
+      },
+      {
+        "threshold": 0.8,
+        "expectedLossPer10kInr": 2422143.0,
+        "fp": 8,
+        "fn": 45
+      },
+      {
+        "threshold": 0.825,
+        "expectedLossPer10kInr": 2422143.0,
+        "fp": 8,
+        "fn": 45
+      },
+      {
+        "threshold": 0.85,
+        "expectedLossPer10kInr": 2630714.0,
+        "fp": 4,
+        "fn": 49
+      },
+      {
+        "threshold": 0.875,
+        "expectedLossPer10kInr": 2737857.0,
+        "fp": 4,
+        "fn": 51
+      },
+      {
+        "threshold": 0.9,
+        "expectedLossPer10kInr": 2790000.0,
+        "fp": 3,
+        "fn": 52
+      },
+      {
+        "threshold": 0.925,
+        "expectedLossPer10kInr": 2950714.0,
+        "fp": 3,
+        "fn": 55
+      },
+      {
+        "threshold": 0.95,
+        "expectedLossPer10kInr": 3377857.0,
+        "fp": 2,
+        "fn": 63
+      }
+    ]
+  }
+}

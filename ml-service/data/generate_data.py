@@ -227,6 +227,172 @@ def save_dataset(output_path: Path | None = None, n_samples: int = 14_000) -> Tu
     return df, path
 
 
+def generate_hard_dataset(
+    n_samples: int = 14_000,
+    seed: int = 42,
+    label_noise_rate: float = 0.012,
+) -> pd.DataFrame:
+    """Harder, noisier dataset variant simulating messy production UPI traffic.
+
+    Deliberately adds:
+    - Broad overlap between legitimate SME/merchant accounts and fraud signals
+    - Feature Gaussian noise mimicking imperfect telemetry / delayed sync
+    - Two alternate fraud generators (`crypto_p2p_mule`, `dormant_burst`) that behave
+      differently from the clean set
+    - Realistic label noise (1.2% flips mirroring late chargebacks & misclassified disputes)
+    """
+    rng = np.random.default_rng(seed)
+    n_fraud = int(n_samples * 0.045)
+    n_legit = n_samples - n_fraud
+    rows = []
+
+    # Legitimate traffic with heavier real-world SME / family-device overlap
+    for _ in range(n_legit):
+        r = rng.random()
+        sme_merchant = r < 0.16
+        noisy_hard = 0.16 <= r < 0.34
+        amount = float(np.clip(rng.lognormal(7.2, 1.3), 30, 95_000))
+        if sme_merchant:
+            amount = float(rng.uniform(2_500, 68_000))
+        sender_avg = max(200.0, amount / float(np.clip(rng.lognormal(0.15, 0.9), 0.25, 14.0)))
+        old_balance = amount + float(np.clip(rng.lognormal(9.3, 1.3), 400, 420_000))
+        is_night = 1.0 if rng.random() < (0.30 if noisy_hard else 0.10) else 0.0
+        is_new_payee = 1.0 if rng.random() < (0.72 if noisy_hard else 0.28) else 0.0
+        tx_v10 = float(rng.poisson(1.1) + (2 if (sme_merchant or noisy_hard) and rng.random() < 0.45 else 0))
+        tx_v1h = tx_v10 + float(rng.poisson(2.6))
+        payee_fan_in = float(rng.poisson(3.2) + (rng.integers(5, 19) if (sme_merchant or noisy_hard) and rng.random() < 0.42 else 0))
+        pass_through = float(np.clip(rng.beta(2.2, 3.8), 0.03, 0.96))
+        if sme_merchant and rng.random() < 0.45:
+            pass_through = float(rng.uniform(0.62, 0.95))
+        device_accts = float(rng.choice([1, 1, 2, 3, 4, 5], p=[0.46, 0.14, 0.16, 0.12, 0.08, 0.04]))
+        sim_swap = float(rng.uniform(48, 720)) if not (noisy_hard and rng.random() < 0.18) else float(rng.uniform(4.0, 42.0))
+        screen_share = 1.0 if rng.random() < (0.12 if noisy_hard else 0.015) else 0.0
+        collect_req = 1.0 if rng.random() < (0.36 if noisy_hard else 0.11) else 0.0
+        risk_prior = float(np.clip(rng.beta(1.8, 7.0), 0.01, 0.86))
+        if sme_merchant and rng.random() < 0.30:
+            risk_prior = float(rng.uniform(0.32, 0.72))
+        geo_v = float(np.clip(rng.exponential(55.0), 0, 1200))
+
+        rows.append({
+            "log_amount": float(np.log1p(amount)),
+            "amount_vs_avg_ratio": float(min(40.0, amount / sender_avg)),
+            "balance_drain_ratio": float(min(1.0, amount / max(amount, old_balance))),
+            "tx_velocity_10m": tx_v10,
+            "tx_velocity_1h": tx_v1h,
+            "is_new_payee": is_new_payee,
+            "payee_fan_in_1h": payee_fan_in,
+            "payee_pass_through_ratio": pass_through,
+            "device_account_count": device_accts,
+            "sim_swap_hours_ago": sim_swap,
+            "screen_share_active": screen_share,
+            "is_night_tx": is_night,
+            "is_collect_request": collect_req,
+            "near_threshold_structuring": _near_thresh(amount),
+            "payee_risk_prior": risk_prior,
+            "geo_velocity_kmh": geo_v,
+            "label": 0,
+            "typology": "legit_sme" if sme_merchant else ("legit_noisy" if noisy_hard else "legit"),
+        })
+
+    # Fraud traffic including 2 shifted alternate generators (`crypto_p2p_mule`, `dormant_burst`)
+    typos = ["mule_ring", "structuring", "sim_swap_takeover", "social_engineering", "crypto_p2p_mule", "dormant_burst"]
+    probs = [0.22, 0.15, 0.15, 0.18, 0.15, 0.15]
+    for _ in range(n_fraud):
+        typo = str(rng.choice(typos, p=probs))
+        evasive = rng.random() < 0.36
+        if typo == "crypto_p2p_mule":
+            # Looks like normal daytime business volume except moderate fan-in + pass-through
+            amount = float(rng.uniform(4_000, 38_000))
+            sender_avg = float(rng.uniform(1_500, 12_000))
+            balance_drain = float(rng.uniform(0.15, 0.65))
+            tx_v10 = float(rng.integers(1, 5))
+            tx_v1h = tx_v10 + float(rng.integers(1, 6))
+            is_new_payee = 1.0 if rng.random() < 0.68 else 0.0
+            payee_fan_in = float(rng.integers(5, 16))
+            pass_through = float(rng.uniform(0.58, 0.92))
+            device_accts = float(rng.integers(1, 4))
+            sim_swap = float(rng.uniform(120, 720))
+            screen_share = 0.0
+            is_night = 1.0 if rng.random() < 0.25 else 0.0
+            collect_req = 1.0 if rng.random() < 0.15 else 0.0
+            risk_prior = float(rng.uniform(0.24, 0.72))
+            geo_v = float(rng.uniform(15, 280))
+        elif typo == "dormant_burst":
+            # Uses clean old device (1 acct) and no screen-share, spikes velocity & drain
+            amount = float(rng.uniform(3_000, 42_000))
+            sender_avg = float(rng.uniform(600, 4_500))
+            balance_drain = float(rng.uniform(0.45, 0.95))
+            tx_v10 = float(rng.integers(2, 7))
+            tx_v1h = tx_v10 + float(rng.integers(3, 10))
+            is_new_payee = 1.0 if rng.random() < 0.74 else 0.0
+            payee_fan_in = float(rng.integers(2, 10))
+            pass_through = float(rng.uniform(0.40, 0.85))
+            device_accts = float(rng.choice([1, 2], p=[0.65, 0.35]))
+            sim_swap = float(rng.uniform(24, 300))
+            screen_share = 0.0
+            is_night = 1.0 if rng.random() < 0.45 else 0.0
+            collect_req = 0.0
+            risk_prior = float(rng.uniform(0.18, 0.65))
+            geo_v = float(rng.uniform(50, 620))
+        else:
+            amount = float(rng.uniform(300, 46_000))
+            sender_avg = float(rng.uniform(800, 6_500))
+            balance_drain = float(rng.uniform(0.10, 0.88))
+            tx_v10 = float(rng.integers(1, 7) if not evasive else rng.integers(1, 4))
+            tx_v1h = tx_v10 + float(rng.integers(1, 10))
+            is_new_payee = 1.0 if rng.random() < (0.80 if not evasive else 0.55) else 0.0
+            payee_fan_in = float(rng.integers(5, 22) if not evasive else rng.integers(2, 9))
+            pass_through = float(rng.uniform(0.58, 0.96) if not evasive else rng.uniform(0.28, 0.72))
+            device_accts = float(rng.integers(2, 6) if not evasive else rng.choice([1, 2, 3]))
+            sim_swap = float(rng.uniform(1.0, 36.0) if (typo == "sim_swap_takeover" and not evasive) else rng.uniform(60, 720))
+            screen_share = 1.0 if (typo == "social_engineering" and rng.random() < 0.65) else 0.0
+            is_night = 1.0 if rng.random() < 0.36 else 0.0
+            collect_req = 1.0 if (typo == "social_engineering" and rng.random() < 0.75) else 0.0
+            risk_prior = float(rng.uniform(0.32, 0.88) if not evasive else rng.uniform(0.10, 0.48))
+            geo_v = float(rng.uniform(220, 1400) if typo == "sim_swap_takeover" else rng.uniform(10, 320))
+
+        # Add telemetry jitter
+        pass_through = float(np.clip(pass_through + rng.normal(0, 0.06), 0.01, 0.99))
+        risk_prior = float(np.clip(risk_prior + rng.normal(0, 0.07), 0.01, 0.99))
+
+        rows.append({
+            "log_amount": float(np.log1p(amount)),
+            "amount_vs_avg_ratio": float(min(40.0, amount / sender_avg)),
+            "balance_drain_ratio": float(balance_drain),
+            "tx_velocity_10m": tx_v10,
+            "tx_velocity_1h": tx_v1h,
+            "is_new_payee": is_new_payee,
+            "payee_fan_in_1h": payee_fan_in,
+            "payee_pass_through_ratio": pass_through,
+            "device_account_count": device_accts,
+            "sim_swap_hours_ago": sim_swap,
+            "screen_share_active": screen_share,
+            "is_night_tx": is_night,
+            "is_collect_request": collect_req,
+            "near_threshold_structuring": _near_thresh(amount),
+            "payee_risk_prior": risk_prior,
+            "geo_velocity_kmh": geo_v,
+            "label": 1,
+            "typology": typo,
+        })
+
+    df = pd.DataFrame(rows).sample(frac=1.0, random_state=seed).reset_index(drop=True)
+    # Apply realistic label noise (flipped ground-truth disputes / delayed chargebacks)
+    flip_mask = rng.random(len(df)) < label_noise_rate
+    df.loc[flip_mask, "label"] = 1 - df.loc[flip_mask, "label"]
+
+    n = len(df)
+    df.insert(0, "timestamp_step", np.arange(n, dtype=int))
+    train_end = int(n * 0.60)
+    val_end = int(n * 0.80)
+    df["split"] = np.where(
+        df["timestamp_step"] < train_end,
+        "train",
+        np.where(df["timestamp_step"] < val_end, "val", "test"),
+    )
+    return df
+
+
 if __name__ == "__main__":
     df, out = save_dataset()
     print(f"Saved {len(df)} rows ({df['label'].sum()} fraud, {df['label'].mean():.2%}) to {out}")
