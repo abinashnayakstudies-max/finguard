@@ -141,9 +141,13 @@ All **`6,362,620`** rows of Kaggle PaySim are scanned. Following standard PaySim
 
 ## Screenshots
 
-| Executive Dashboard | Split-Panel Sign-in & OTP | Policy RAG Assistant |
-| :---: | :---: | :---: |
-| ![Executive Dashboard](./docs/screenshots/dashboard.png) | ![Sign-in Page](./docs/screenshots/signin.png) | ![Policy RAG Chat](./docs/screenshots/policy-rag.png) |
+| Held Payments Queue (Dashboard) | Model Performance (PaySim & Stress Test) |
+| :---: | :---: |
+| ![Held Payments Dashboard](./docs/screenshots/dashboard.png) | ![Model Performance Page](./docs/screenshots/model-performance.png) |
+
+| Split-Panel Sign-in & OTP | Policy RAG Assistant |
+| :---: | :---: |
+| ![Sign-in Page](./docs/screenshots/signin.png) | ![Policy RAG Chat](./docs/screenshots/policy-rag.png) |
 
 ---
 

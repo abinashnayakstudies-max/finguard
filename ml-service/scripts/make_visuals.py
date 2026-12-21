@@ -225,14 +225,14 @@ def make_demo_gif() -> Path:
          "100% pre-settlement scoring in milliseconds; top ~4.8% HOLD cases escalate to PII-masked LangGraph.js + human sign-off."),
         (SHOT_DIR / "signin.png", "2 / 6  ·  Split-Panel Sign-in & 2-Step Email OTP",
          "scrypt-hashed auth + optional Gmail SMTP / Resend OTP signup + live Render cold-start status pill."),
-        (SHOT_DIR / "dashboard.png", "3 / 6  ·  Executive Dashboard & Live Triage",
-         "Real-time ALLOW / 30s NUDGE / HOLD counts, risk trend, recent transactions, and 1-click payment check simulator."),
-        (SHOT_DIR / "policy-rag.png", "4 / 6  ·  Hybrid RBI / NPCI Policy RAG Assistant",
+        (SHOT_DIR / "dashboard.png", "3 / 6  ·  Analyst Console: Held Payments First",
+         "Work-first triage queue with amount, receiver, risk score, SHAP reason, and semantic color (red = Hold, amber = Nudge)."),
+        (SHOT_DIR / "model-performance.png", "4 / 6  ·  Model Performance: Real Kaggle PaySim & Stress Test",
+         "6.36M PaySim rows (2.77M TRANSFER/CASH_OUT, 0.8656 pre-settlement vs 0.9193 leaky), 5-seed hard drop & cost curve."),
+        (SHOT_DIR / "policy-rag.png", "5 / 6  ·  Hybrid RBI / NPCI Policy RAG Assistant",
          "BM25 + TF-IDF retrieval over 5 regulatory circulars with dev-tuned abstention (t=0.52) and citation faithfulness."),
-        (OUT_DIR / "pr_curves.png", "5 / 6  ·  Honest Evaluation: Clean vs Hard / Noisy Split",
+        (OUT_DIR / "pr_curves.png", "6 / 6  ·  Honest Evaluation: Clean vs Hard / Noisy Split",
          "Label noise (1.2%), overlap, and new fraud typologies drop PR-AUC from 0.992 → 0.772 ± 0.038 (5-seed mean)."),
-        (OUT_DIR / "cost_curve.png", "6 / 6  ·  Cost-Based Hold Threshold Analysis",
-         "Balancing ₹15,000 missed fraud vs ₹400 false hold shifts the optimal threshold on hard data to t = 0.45."),
     ]
     frames = [_make_slide(p, title, cap) for p, title, cap in slides_spec]
     # Convert with adaptive palette for crisp dark-mode GIF quality
