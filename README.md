@@ -21,7 +21,7 @@
 </div>
 
 > **⚠️ Prototype & Synthetic Data Disclaimer:**  
-> FinGuard is an **engineering & placement prototype**, **not** connected to live bank accounts or NPCI UPI rails. All ML metrics below are measured on **PaySim-schema + synthetic UPI behavioral signals** (NOT real bank traffic) and measure **separability on synthetic data** — **not** real-world fraud detection accuracy. The 6.3M-row Kaggle PaySim CSV is not bundled (`evaluate.py --paysim-csv <path>` is provided to run on real PaySim). Render's free tier sleeps after ~15 min idle, so the first request after sleep takes ~30–45s (shown live on the Sign-in screen as a **`Waking server (~30s)...`** status pill).
+> FinGuard is an **engineering & placement prototype**, **not** connected to live bank accounts or NPCI UPI rails. The main 16-feature benchmarks use **PaySim-schema + synthetic UPI behavioral signals**, and we also report a **real Kaggle PaySim** run (`2.77M` `TRANSFER`/`CASH_OUT` rows, chronological 70/30 split — CSV itself is gitignored/not bundled). Even Kaggle PaySim is a simulator, so these numbers measure **separability on benchmark data — not real-world NPCI UPI fraud accuracy**. Render's free tier sleeps after ~15 min idle, so the first request after sleep takes ~30–45s (shown live on the Sign-in screen as a **`Waking server (~30s)...`** status pill).
 
 <p align="center">
   <img src="./docs/images/demo.gif" alt="FinGuard Product & Evaluation Walkthrough" width="900" />
@@ -88,15 +88,17 @@ Evaluated on a **strict chronological split** by monotonic `timestamp_step` (`14
 
 Assuming **`₹15,000` missed fraud loss (`FN`)** vs **`₹400` false hold friction/review cost (`FP`)**, the optimal hold threshold shifts to **`t = 0.45`**, minimizing expected loss to **`₹1,619,286 / 10k tx`** (`FP = 46`, `FN = 29`).
 
-### 3. Most Important Result — PaySim-Core-Only Ablation
+### 3. PaySim-Core Ablation & Real Kaggle PaySim (`2.77M` Rows)
 
-| Feature Set | PR-AUC | ROC-AUC | Takeaway |
-| :--- | :---: | :---: | :--- |
-| **PaySim-Core Only** (`log_amount`, `amount_vs_avg_ratio`, `balance_drain_ratio`) | **`0.4646`** | `0.9263` | Raw amount & balance alone get only **0.46** |
-| **Full 16 Features** *(PaySim-core + synthetic UPI signals)* | **`0.9920`** | `0.9978` | Synthetic behavioral features drive the lift |
+| Benchmark & Feature Set | Rows / Test Fraud | PR-AUC | ROC-AUC | Recall @ 80%P | Takeaway |
+| :--- | :---: | :---: | :---: | :---: | :--- |
+| **Synthetic — PaySim-Core Only** (`log_amount`, `amount_vs_avg_ratio`, `balance_drain_ratio`) | `2,800` / `137` | **`0.4646`** | `0.9263` | `12.4%` | Raw amount/balance alone get **0.46** on our synthetic split |
+| **Synthetic — Full 16 Features** *(+ synthetic UPI signals)* | `2,800` / `137` | **`0.9920`** | `0.9978` | `99.3%` | Synthetic behavioral features drive the lift |
+| **Real Kaggle PaySim — Pre-Settlement Only** (`log_amount`, `log_old_balance_orig`, `balance_drain_ratio`) | `2,770,409` / `4,580` | **`0.8656`** | `0.9989` | **`68.3%`** | Strict chronological `step` 70/30 split, zero `newbalanceOrig` leakage |
+| **Real Kaggle PaySim — Leaky Diagnostic** *(`+ newbalanceOrig == 0`)* | `2,770,409` / `4,580` | `0.9193` | `0.9993` | `84.1%` | **+`0.0537` PR-AUC / +`15.7 pts` R@80P inflation** from simulator balance-zeroing quirk |
 
-> **Real Kaggle PaySim CSV** is not bundled here. Run:  
-> `python ml-service/scripts/evaluate.py --paysim-csv path/to/PS_20174392719_1491204439457_log.csv`
+*Honest note:* PaySim (`PS_20174392719_1491204439457_log.csv`, gitignored) is itself a mobile-money simulator where fraud frequently drains `100%` of `oldbalanceOrg`, explaining why pre-settlement PaySim features score `0.8656` vs `0.4646` on our harder synthetic ablation. Reproduce with:  
+`python ml-service/scripts/evaluate.py --paysim-csv path/to/PS_20174392719_1491204439457_log.csv`
 
 ### 4. Leave-One & Leave-Two-Typology-Out, Calibration & Misleading SHAP
 - **Zero-Shot Recall @ `t_hold = 0.70`:** `mule_ring` **`-17.9 pts`** (`87.2% → 69.2%`), `social_engineering` **`-12.5 pts`** (`100.0% → 87.5%`), `mule_ring + sim_swap_takeover` **`-10.0 pts`** (`92.9% → 82.9%`), `sim_swap_takeover` `-3.2 pts`, `structuring` `0.0 pts`.
@@ -145,7 +147,7 @@ Assuming **`₹15,000` missed fraud loss (`FN`)** vs **`₹400` false hold frict
 
 ## Limitations & Future Work
 
-1. **Synthetic Data & Missing Kaggle PaySim Run:** Behavioral UPI signals are simulated; retrain and validate on real matured bank chargeback labels (or run `--paysim-csv` with Kaggle PaySim) before drawing real-world accuracy conclusions.
+1. **Simulated Benchmarks (Not Live NPCI Traffic):** Both the synthetic UPI behavioral signals and Kaggle PaySim are simulated datasets; retrain and validate on real matured bank chargeback labels before making real-world accuracy claims.
 2. **Synchronous File Persistence Under Concurrency:** Local JSON persistence caps concurrent throughput (`52.5 req/s`, `p95 518 ms` at 20 VUs). Swap to PostgreSQL connection pooling + async Redis Streams queue for sub-50 ms HTTP tail latency.
 3. **Custom Auth & Server-Side RBAC:** Currently uses Node `scrypt` + HMAC Bearer tokens without refresh-token rotation, MFA, or server-side `401` enforcement on every mutating route (UI gates behind sign-in for demo ergonomics). Migrate to Auth0 / Clerk / Better Auth with `httpOnly; Secure` cookies and Maker-Checker dual approval.
 4. **Small Policy Corpus & Lexical Faithfulness:** 5 curated circulars / 18 chunks make retrieval easy; expand to full RBI Master Directions with dense embeddings + Qdrant + cross-encoder NLI claim verification.

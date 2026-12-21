@@ -18,7 +18,7 @@
 | :--- | :---: | :---: | :--- | :--- |
 | **Clean Synthetic** (`generate_dataset`) | `14,000` | `4.5%` | Chronological `timestamp_step` (`8,400` train / `2,800` val / `2,800` test) | PaySim-core + 13 UPI signals; high-value legit & micro-scam fraud included to prevent amount confounding |
 | **Hard / Noisy Stress Test** (`generate_hard_dataset`) | `14,000` × 5 seeds (`11, 22, 33, 42, 77`) | ~`5.7%` | Chronological 60/20/20 | Adds SME/family-device overlap, telemetry jitter, **`1.2%` label noise**, and 2 shifted typologies (`crypto_p2p_mule`, `dormant_burst`) |
-| **Real Kaggle PaySim CSV** | Not bundled | — | CLI flag ready | Run `python ml-service/scripts/evaluate.py --paysim-csv <path>` (not reported here because the CSV is not bundled) |
+| **Real Kaggle PaySim CSV** (`PS_20174392719_1491204439457_log.csv`, `TRANSFER`/`CASH_OUT`) | `2,770,409` *(of 6.36M)* | `0.55%` test (`4,580` fraud) | Chronological `step` (70% train / 30% future test) | Evaluated **strict pre-settlement** vs **leaky `newbalanceOrig == 0` diagnostic** (`8,213` total fraud) |
 
 ---
 
@@ -44,7 +44,15 @@ All features are computed strictly **before settlement** (`< t_tx`), excluding `
 | **Primary (`HistGradientBoosting`)** | **`0.9920`** (`[0.9770, 0.9995]`) | **`0.7722 ± 0.0383`** | **`-0.2198`** | `21.80 ms` |
 
 - **Paired Bootstrap CI (Clean, 500 resamples, `n_fraud = 137`):** `Δ PR-AUC (HGB − LR) = +0.0047 [-0.0059, +0.0154]` (crosses zero → boosting vs LR gap is within sampling noise on clean synthetic data; LR is a strong choice for ultra-low-latency paths).
-- **PaySim-Core-Only Ablation (Most Important Result):** Using only `log_amount`, `amount_vs_avg_ratio`, and `balance_drain_ratio` achieves **`PR-AUC 0.4646`**. The synthetic behavioral signals account for nearly all of the lift to `0.9920`.
+- **PaySim-Core-Only Ablation (Synthetic):** Using only `log_amount`, `amount_vs_avg_ratio`, and `balance_drain_ratio` on our synthetic dataset achieves **`PR-AUC 0.4646`**. The synthetic behavioral signals account for nearly all of the lift to `0.9920`.
+- **Real Kaggle PaySim Benchmark (`2,770,409` `TRANSFER`/`CASH_OUT` rows, `4,580` future test fraud, `0.55%` test rate):**
+
+  | Feature Set | PR-AUC | ROC-AUC | Recall @ 80%P | Notes |
+  | :--- | :---: | :---: | :---: | :--- |
+  | **Pre-Settlement Only** (`log_amount`, `log_old_balance_orig`, `balance_drain_ratio`) | **`0.8656`** | `0.9989` | **`68.3%`** | Zero post-settlement leakage |
+  | **Leaky Diagnostic** (`+ is_zero_after_leaky` from `newbalanceOrig == 0`) | `0.9193` | `0.9993` | `84.1%` | **+`0.0537` PR-AUC / +`15.7 pts` R@80P artificial inflation** from PaySim's balance-zeroing quirk |
+
+  *Honest note:* Real Kaggle PaySim is itself a mobile-money simulator where fraud frequently drains `100%` of `oldbalanceOrg`, which explains why `balance_drain_ratio` + `log_old_balance_orig` score higher (`0.8656`) than on our harder synthetic ablation (`0.4646`). Still, it is **not** live NPCI UPI traffic.
 - **Single-Split Plot Note:** `docs/images/pr_curves.png` plots `seed=42` (`0.818` HGB / `0.775` LR / `0.453` Tuned Rule); the table above reports the 5-seed mean.
 - **Calibration Decision:** Raw HGB scores had **lower ECE (`0.00218`)** than validation-fit Platt sigmoid (`0.00232`), so **raw probabilities were kept**.
 

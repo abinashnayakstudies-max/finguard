@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-20T06:41:29.420987+00:00",
+  "generatedAt": "2026-12-21T08:47:43.645867+00:00",
   "dataDisclaimer": "Synthetic PaySim-schema + simulated UPI behavioral signals (NOT real bank/NPCI data). Metrics reflect separability on synthetic data.",
   "dataset": {
     "name": "Synthetic PaySim-schema + UPI behavioral signals",
@@ -52,7 +52,7 @@
       "rocAuc": 0.999,
       "recallAt80Precision": 0.9854,
       "brierScore": 0.00874,
-      "modelScoringP95Ms": 0.45
+      "modelScoringP95Ms": 0.23
     },
     {
       "model": "Random Forest (160 trees, balanced)",
@@ -60,7 +60,7 @@
       "rocAuc": 0.9986,
       "recallAt80Precision": 0.9927,
       "brierScore": 0.00249,
-      "modelScoringP95Ms": 20.89
+      "modelScoringP95Ms": 7.07
     },
     {
       "model": "Primary (hist_gradient_boosting)",
@@ -68,7 +68,7 @@
       "rocAuc": 0.9978,
       "recallAt80Precision": 0.9927,
       "brierScore": 0.00247,
-      "modelScoringP95Ms": 21.8
+      "modelScoringP95Ms": 8.82
     }
   ],
   "paysimCoreAblation": {
@@ -81,8 +81,36 @@
     "rocAuc": 0.9263,
     "recallAt80Precision": 0.1241,
     "realKagglePaysim": {
-      "status": "not_bundled",
-      "note": "The 6.3M-row Kaggle PaySim CSV is not bundled in this repo (requires Kaggle download). Re-run with `python ml-service/scripts/evaluate.py --paysim-csv <path>` to evaluate on real PaySim."
+      "status": "evaluated",
+      "csvPath": "PS_20174392719_1491204439457_log.csv",
+      "rowsUsedTransferCashOut": 2770409,
+      "fraudCountTotal": 8213,
+      "fraudCountTest": 4580,
+      "fraudRateTestPct": 0.5511,
+      "splitMethod": "chronological by step (70% train / 30% future test)",
+      "engine": "hist_gradient_boosting",
+      "preSettlementOnly": {
+        "features": [
+          "log_amount",
+          "log_old_balance_orig",
+          "balance_drain_ratio"
+        ],
+        "prAuc": 0.8656,
+        "rocAuc": 0.9989,
+        "recallAt80Precision": 0.6834
+      },
+      "withPostSettlementNewBalanceOrigLeakyDiagnostic": {
+        "features": [
+          "log_amount",
+          "log_old_balance_orig",
+          "balance_drain_ratio",
+          "is_zero_after_leaky"
+        ],
+        "prAuc": 0.9193,
+        "rocAuc": 0.9993,
+        "recallAt80Precision": 0.8408,
+        "warning": "Includes post-tx newbalanceOrig; inflated by PaySim simulator balance-zeroing quirk."
+      }
     }
   },
   "leaveOneTypologyOut": [
@@ -376,10 +404,10 @@
     "lesson": "Legitimate merchant/hard-negative traffic can mimic mule signals (high pass-through/fan-in); SHAP faithfully explains *why* the model worried, not whether the user is truly guilty."
   },
   "latency": {
-    "mlP50Ms": 8.84,
-    "mlP95Ms": 21.8,
-    "endToEndWithShapP50Ms": 23.16,
-    "endToEndWithShapP95Ms": 98.35,
+    "mlP50Ms": 6.14,
+    "mlP95Ms": 8.82,
+    "endToEndWithShapP50Ms": 12.43,
+    "endToEndWithShapP95Ms": 50.78,
     "targetSlaMs": 35.0,
     "note": "mlP95Ms = pure model.predict_proba scoring; endToEndWithShapP95Ms includes SHAP + counterfactuals (in-process, excl. HTTP network hop)."
   },
