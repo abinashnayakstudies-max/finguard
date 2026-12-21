@@ -461,31 +461,38 @@ apiRouter.post("/policy/chat", async (req: Request, res: Response) => {
   });
 });
 
+async function loadArtifactJson(filename: string, remotePath: string): Promise<Record<string, unknown> | null> {
+  const localPath = path.resolve(__dirname, `../../../ml-service/artifacts/${filename}`);
+  if (fs.existsSync(localPath)) {
+    try {
+      return JSON.parse(fs.readFileSync(localPath, "utf-8")) as Record<string, unknown>;
+    } catch {
+      return null;
+    }
+  }
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 1500);
+  try {
+    const resp = await fetch(`${config.mlServiceUrl}${remotePath}`, { signal: controller.signal });
+    if (resp.ok) {
+      const data = (await resp.json()) as Record<string, unknown>;
+      return data.status === "missing" ? null : data;
+    }
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timeout);
+  }
+  return null;
+}
+
 apiRouter.get("/metrics", async (_req: Request, res: Response) => {
-  // Read real evaluation JSON locally, or fetch from ml-service when deployed in separate containers
-  let evalMetrics: Record<string, unknown> | null = null;
-  const metricsPath = path.resolve(__dirname, "../../../ml-service/artifacts/metrics.json");
-  if (fs.existsSync(metricsPath)) {
-    try {
-      evalMetrics = JSON.parse(fs.readFileSync(metricsPath, "utf-8")) as Record<string, unknown>;
-    } catch {
-      evalMetrics = null;
-    }
-  }
-  if (!evalMetrics) {
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 1500);
-    try {
-      const resp = await fetch(`${config.mlServiceUrl}/metrics`, { signal: controller.signal });
-      if (resp.ok) {
-        evalMetrics = (await resp.json()) as Record<string, unknown>;
-      }
-    } catch {
-      evalMetrics = null;
-    } finally {
-      clearTimeout(timeout);
-    }
-  }
+  // Read real evaluation JSONs locally, or fetch from ml-service when deployed in separate containers
+  const [evalMetrics, hardEval, loadTest] = await Promise.all([
+    loadArtifactJson("metrics.json", "/metrics"),
+    loadArtifactJson("hard_eval.json", "/metrics/hard-eval"),
+    loadArtifactJson("load_test.json", "/metrics/load-test"),
+  ]);
 
   // Live session stats
   const cases = store.listCases(120);
@@ -527,6 +534,9 @@ apiRouter.get("/metrics", async (_req: Request, res: Response) => {
 
   return res.json({
     evaluation: evalMetrics,
+    hardEval,
+    loadTest,
+    feedback: feedbackService.getStats(),
     liveSession: {
       totalScored: cases.length,
       allowCount: allow,

@@ -154,9 +154,23 @@ def rag_verify(req: VerifyRequest) -> Dict:
     return {"faithfulness": score}
 
 
+def _read_artifact_json(filename: str) -> Dict:
+    p = ARTIFACTS_DIR / filename
+    if p.exists():
+        return json.loads(p.read_text(encoding="utf-8"))
+    return {"status": "missing", "message": f"{filename} not found in artifacts."}
+
+
 @app.get("/metrics")
 def get_metrics() -> Dict:
-    metrics_path = ARTIFACTS_DIR / "metrics.json"
-    if metrics_path.exists():
-        return json.loads(metrics_path.read_text(encoding="utf-8"))
-    return {"status": "missing", "message": "Run scripts/evaluate.py to generate metrics."}
+    return _read_artifact_json("metrics.json")
+
+
+@app.get("/metrics/hard-eval")
+def get_hard_eval() -> Dict:
+    return _read_artifact_json("hard_eval.json")
+
+
+@app.get("/metrics/load-test")
+def get_load_test() -> Dict:
+    return _read_artifact_json("load_test.json")

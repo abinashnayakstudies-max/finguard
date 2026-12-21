@@ -183,6 +183,10 @@ export async function fetchMetrics(): Promise<MetricsResponse> {
   return res.json();
 }
 
+export function getFeedbackExportUrl(): string {
+  return url("/api/feedback/export");
+}
+
 export async function askPolicyChat(question: string): Promise<{
   question: string;
   answer: string;

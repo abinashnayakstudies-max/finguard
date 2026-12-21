@@ -261,6 +261,26 @@ export interface MetricsResponse {
       realKagglePaysim?: {
         status: string;
         note?: string;
+        csvPath?: string;
+        rowsUsedTransferCashOut?: number;
+        fraudCountTotal?: number;
+        fraudCountTest?: number;
+        fraudRateTestPct?: number;
+        splitMethod?: string;
+        engine?: string;
+        preSettlementOnly?: {
+          features: string[];
+          prAuc: number;
+          rocAuc: number;
+          recallAt80Precision: number;
+        };
+        withPostSettlementNewBalanceOrigLeakyDiagnostic?: {
+          features: string[];
+          prAuc: number;
+          rocAuc: number;
+          recallAt80Precision: number;
+          warning: string;
+        };
       };
     };
     leaveOneTypologyOut?: Array<{
@@ -377,6 +397,62 @@ export interface MetricsResponse {
       piiMaskingEnforced: boolean;
       humanApprovalGateEnforced: boolean;
     };
+  } | null;
+  hardEval?: {
+    engine: string;
+    cleanPrAuc: {
+      tunedRule: number;
+      logisticRegression: number;
+      boostedModel: number;
+    };
+    hardNoisy5Seed: {
+      seeds: number[];
+      labelNoiseRate: number;
+      extraFraudGenerators: string[];
+      tunedRuleMean: number;
+      tunedRuleStd: number;
+      logisticRegressionMean: number;
+      logisticRegressionStd: number;
+      boostedModelMean: number;
+      boostedModelStd: number;
+    };
+    dropCleanToHardPrAuc: number;
+    hardThresholdReports: Array<{
+      threshold: number;
+      precision: number;
+      recall: number;
+      confusionMatrix: { tp: number; fp: number; tn: number; fn: number };
+      alertsPer10kTx: number;
+    }>;
+    costAnalysisHard: {
+      assumptions: { costMissedFraudInr: number; costFalseHoldInr: number };
+      optimalThreshold: number;
+      minExpectedLossPer10kInr: number;
+      curve: Array<{
+        threshold: number;
+        expectedLossPer10kInr: number;
+        fp: number;
+        fn: number;
+      }>;
+    };
+  } | null;
+  loadTest?: {
+    totalRequests: number;
+    concurrency: number;
+    succeeded201: number;
+    errorRatePct: number;
+    throughputReqPerSec: number;
+    durationSec: number;
+    latencyMs: { p50: number; p95: number; p99: number };
+    mode: string;
+  } | null;
+  feedback?: {
+    totalLabels: number;
+    confirmedFraudLabels: number;
+    releasedFalsePositiveLabels: number;
+    readyForRetrainThreshold: number;
+    readyForRetrain: boolean;
+    format: string;
   } | null;
   liveSession: {
     totalScored: number;

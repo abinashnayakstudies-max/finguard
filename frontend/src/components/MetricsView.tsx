@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import { Activity, AlertTriangle, BarChart3, CheckCircle2, Info, RefreshCw } from "lucide-react";
-import { fetchMetrics } from "../api";
+import { Activity, AlertTriangle, BarChart3, CheckCircle2, Database, Download, Gauge, Info, RefreshCw, ShieldCheck } from "lucide-react";
+import { fetchMetrics, getFeedbackExportUrl } from "../api";
 import { MetricsResponse } from "../types";
 
 export function MetricsView() {
@@ -25,10 +25,21 @@ export function MetricsView() {
   }
 
   const ev = data?.evaluation;
+  const hard = data?.hardEval;
+  const loadTest = data?.loadTest;
+  const feedback = data?.feedback;
+  const realPaysim = ev?.paysimCoreAblation?.realKagglePaysim;
   const live = data?.liveSession;
   const drift = data?.drift;
   const rawBins = ev?.calibration?.raw.bins ?? [];
   const plattBins = ev?.calibration?.plattSigmoidValFit.bins ?? [];
+  const costCurve = hard?.costAnalysisHard.curve ?? [];
+  const minCost = costCurve.length ? Math.min(...costCurve.map((c) => c.expectedLossPer10kInr)) : 0;
+  const maxCost = costCurve.length ? Math.max(...costCurve.map((c) => c.expectedLossPer10kInr)) : 1;
+  const costSpan = Math.max(1, maxCost - minCost);
+  const optPoint = hard
+    ? costCurve.find((c) => Math.abs(c.threshold - hard.costAnalysisHard.optimalThreshold) < 0.001)
+    : undefined;
 
   const cards = ev
     ? [
@@ -110,9 +121,10 @@ export function MetricsView() {
       <div className="rounded-xl bg-amber-500/10 border border-amber-500/30 px-4 py-3 flex items-start gap-2.5 text-xs text-amber-100">
         <Info className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" />
         <span>
-          <strong>Synthetic Prototype Disclaimer:</strong> All metrics below reflect separability on{" "}
-          <strong>synthetic PaySim-schema + simulated UPI behavioral signals</strong> (not real bank/NPCI data).
-          Never read high synthetic PR-AUC as real-world fraud detection accuracy.
+          <strong>Prototype &amp; Benchmark Disclaimer:</strong> The 16-feature benchmarks use{" "}
+          <strong>synthetic PaySim-schema + simulated UPI behavioral signals</strong>, alongside a separate{" "}
+          <strong>real Kaggle PaySim (2.77M rows)</strong> run below. Both are simulated datasets (not live NPCI UPI
+          traffic) — never read high PR-AUC as real-world fraud detection accuracy.
         </span>
       </div>
 
@@ -172,6 +184,247 @@ export function MetricsView() {
                 )}
               </tbody>
             </table>
+          </div>
+        </div>
+      )}
+
+      {/* Real Kaggle PaySim Benchmark (2.77M rows) + Leakage Diagnostic */}
+      {realPaysim?.status === "evaluated" && realPaysim.preSettlementOnly && realPaysim.withPostSettlementNewBalanceOrigLeakyDiagnostic && (
+        <div className="bg-[#0c1728]/90 border border-cyan-500/30 rounded-2xl p-5 space-y-3 overflow-hidden">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-sm font-bold text-white flex items-center gap-2">
+              <Database className="w-4 h-4 text-cyan-300" />
+              Real Kaggle PaySim Benchmark &amp; Leakage Diagnostic
+            </h3>
+            <span className="text-[11px] font-mono text-cyan-300">
+              {realPaysim.rowsUsedTransferCashOut?.toLocaleString()} TRANSFER/CASH_OUT rows ·{" "}
+              {realPaysim.fraudCountTest?.toLocaleString()} test fraud ({realPaysim.fraudRateTestPct}%)
+            </span>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs font-mono">
+              <thead>
+                <tr className="border-b border-[#1b2c46] text-[10px] font-sans uppercase tracking-wider text-slate-400">
+                  <th className="py-2 pr-4">Feature Set</th>
+                  <th className="py-2 pr-4">PR-AUC</th>
+                  <th className="py-2 pr-4">ROC-AUC</th>
+                  <th className="py-2 pr-4">Recall@80%P</th>
+                  <th className="py-2">Notes</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#15243b]">
+                <tr>
+                  <td className="py-2.5 pr-4 font-sans font-semibold text-emerald-200">
+                    Strict Pre-Settlement Only
+                  </td>
+                  <td className="py-2.5 pr-4 text-emerald-300 font-bold">
+                    {realPaysim.preSettlementOnly.prAuc.toFixed(4)}
+                  </td>
+                  <td className="py-2.5 pr-4 text-slate-200">
+                    {realPaysim.preSettlementOnly.rocAuc.toFixed(4)}
+                  </td>
+                  <td className="py-2.5 pr-4 text-emerald-300">
+                    {(realPaysim.preSettlementOnly.recallAt80Precision * 100).toFixed(1)}%
+                  </td>
+                  <td className="py-2.5 font-sans text-slate-300">
+                    {realPaysim.preSettlementOnly.features.join(", ")} (no post-tx leakage)
+                  </td>
+                </tr>
+                <tr className="bg-amber-500/5">
+                  <td className="py-2.5 pr-4 font-sans font-semibold text-amber-200">
+                    Leaky Diagnostic (+newbalanceOrig)
+                  </td>
+                  <td className="py-2.5 pr-4 text-amber-300">
+                    {realPaysim.withPostSettlementNewBalanceOrigLeakyDiagnostic.prAuc.toFixed(4)}
+                  </td>
+                  <td className="py-2.5 pr-4 text-slate-300">
+                    {realPaysim.withPostSettlementNewBalanceOrigLeakyDiagnostic.rocAuc.toFixed(4)}
+                  </td>
+                  <td className="py-2.5 pr-4 text-amber-300">
+                    {(realPaysim.withPostSettlementNewBalanceOrigLeakyDiagnostic.recallAt80Precision * 100).toFixed(1)}%
+                  </td>
+                  <td className="py-2.5 font-sans text-amber-100/90">
+                    +{(
+                      realPaysim.withPostSettlementNewBalanceOrigLeakyDiagnostic.prAuc -
+                      realPaysim.preSettlementOnly.prAuc
+                    ).toFixed(4)}{" "}
+                    PR-AUC / +{(
+                      (realPaysim.withPostSettlementNewBalanceOrigLeakyDiagnostic.recallAt80Precision -
+                        realPaysim.preSettlementOnly.recallAt80Precision) *
+                      100
+                    ).toFixed(1)}{" "}
+                    pts artificial inflation
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <p className="text-[11px] text-slate-400 leading-relaxed">
+            Chronological <span className="font-mono text-slate-300">step</span> split (70% train / 30% future test) on{" "}
+            <span className="font-mono text-slate-300">{realPaysim.csvPath}</span>. PaySim is a mobile-money simulator
+            where fraud often drains 100% of <span className="font-mono">oldbalanceOrg</span>, explaining why it scores
+            higher than our synthetic 3-feature ablation — still not live NPCI UPI traffic.
+          </p>
+        </div>
+      )}
+
+      {/* Hard / Noisy 5-Seed Stress Test + Cost-Based Threshold Curve */}
+      {hard && (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <div className="bg-[#0c1728]/90 border border-[#1b2c46] rounded-2xl p-5 space-y-3 overflow-hidden">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-sm font-bold text-white">Hard / Noisy 5-Seed Stress Test</h3>
+              <span className="text-[11px] font-mono text-rose-300 font-bold">
+                Drop: -{hard.dropCleanToHardPrAuc.toFixed(4)} PR-AUC
+              </span>
+            </div>
+            <p className="text-[11px] text-slate-400">
+              Adds SME/family-device overlap, jitter, {(hard.hardNoisy5Seed.labelNoiseRate * 100).toFixed(1)}% label
+              noise, and shifted generators ({hard.hardNoisy5Seed.extraFraudGenerators.join(", ")}) over seeds{" "}
+              [{hard.hardNoisy5Seed.seeds.join(", ")}].
+            </p>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs font-mono">
+                <thead>
+                  <tr className="border-b border-[#1b2c46] text-[10px] font-sans uppercase tracking-wider text-slate-400">
+                    <th className="py-2 pr-3">Model</th>
+                    <th className="py-2 pr-3">Clean</th>
+                    <th className="py-2">Hard (5-seed)</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#15243b]">
+                  <tr>
+                    <td className="py-2 pr-3 font-sans text-slate-200">Tuned Weighted Rule</td>
+                    <td className="py-2 pr-3 text-slate-300">{hard.cleanPrAuc.tunedRule.toFixed(4)}</td>
+                    <td className="py-2 text-amber-300">
+                      {hard.hardNoisy5Seed.tunedRuleMean.toFixed(4)} ± {hard.hardNoisy5Seed.tunedRuleStd.toFixed(4)}
+                    </td>
+                  </tr>
+                  <tr>
+                    <td className="py-2 pr-3 font-sans text-slate-200">Logistic Regression</td>
+                    <td className="py-2 pr-3 text-slate-300">{hard.cleanPrAuc.logisticRegression.toFixed(4)}</td>
+                    <td className="py-2 text-cyan-300">
+                      {hard.hardNoisy5Seed.logisticRegressionMean.toFixed(4)} ±{" "}
+                      {hard.hardNoisy5Seed.logisticRegressionStd.toFixed(4)}
+                    </td>
+                  </tr>
+                  <tr>
+                    <td className="py-2 pr-3 font-sans font-semibold text-white">
+                      Primary ({hard.engine})
+                    </td>
+                    <td className="py-2 pr-3 text-teal-300">{hard.cleanPrAuc.boostedModel.toFixed(4)}</td>
+                    <td className="py-2 text-teal-300 font-bold">
+                      {hard.hardNoisy5Seed.boostedModelMean.toFixed(4)} ±{" "}
+                      {hard.hardNoisy5Seed.boostedModelStd.toFixed(4)}
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+
+            <div className="pt-2 border-t border-[#15243b]">
+              <div className="text-[11px] font-semibold text-slate-300 mb-2">
+                Threshold Confusion &amp; Analyst Workload (Hard Test, seed=42)
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-[11px] font-mono">
+                  <thead>
+                    <tr className="text-[10px] font-sans uppercase tracking-wider text-slate-400">
+                      <th className="py-1 pr-2">Thr</th>
+                      <th className="py-1 pr-2">P / R</th>
+                      <th className="py-1 pr-2">TP / FP / FN</th>
+                      <th className="py-1">Alerts/10k</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#15243b]">
+                    {hard.hardThresholdReports.map((r) => (
+                      <tr key={r.threshold}>
+                        <td className="py-1.5 pr-2 text-white font-bold">{r.threshold.toFixed(2)}</td>
+                        <td className="py-1.5 pr-2 text-cyan-300">
+                          {(r.precision * 100).toFixed(1)}% / {(r.recall * 100).toFixed(1)}%
+                        </td>
+                        <td className="py-1.5 pr-2 text-slate-300">
+                          {r.confusionMatrix.tp} / {r.confusionMatrix.fp} / {r.confusionMatrix.fn}
+                        </td>
+                        <td className="py-1.5 text-amber-300">{r.alertsPer10kTx.toFixed(1)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+
+          <div className="bg-[#0c1728]/90 border border-[#1b2c46] rounded-2xl p-5 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-sm font-bold text-white">Cost-Based Hold Threshold Curve</h3>
+              <span className="text-[11px] font-mono text-emerald-300 font-bold">
+                Optimal t = {hard.costAnalysisHard.optimalThreshold.toFixed(2)}
+              </span>
+            </div>
+            <p className="text-[11px] text-slate-400">
+              Assumes <span className="font-mono text-slate-200">₹{hard.costAnalysisHard.assumptions.costMissedFraudInr.toLocaleString()}</span>{" "}
+              missed fraud (FN) vs{" "}
+              <span className="font-mono text-slate-200">₹{hard.costAnalysisHard.assumptions.costFalseHoldInr.toLocaleString()}</span>{" "}
+              false hold cost (FP). Min expected loss:{" "}
+              <span className="font-mono text-emerald-300 font-semibold">
+                ₹{Math.round(hard.costAnalysisHard.minExpectedLossPer10kInr / 1000).toLocaleString()}k / 10k tx
+              </span>
+              .
+            </p>
+            <svg viewBox="0 0 320 190" className="w-full h-44">
+              <line x1="38" y1="160" x2="300" y2="160" stroke="#334155" strokeWidth="1" />
+              <line x1="38" y1="18" x2="38" y2="160" stroke="#334155" strokeWidth="1" />
+              <polyline
+                fill="none"
+                stroke="#2dd4bf"
+                strokeWidth="2.2"
+                points={costCurve
+                  .map((c) => {
+                    const x = 38 + c.threshold * 262;
+                    const y = 158 - ((c.expectedLossPer10kInr - minCost) / costSpan) * 134;
+                    return `${x},${y}`;
+                  })
+                  .join(" ")}
+              />
+              {[0.35, 0.72].map((thr) => (
+                <line
+                  key={thr}
+                  x1={38 + thr * 262}
+                  y1="18"
+                  x2={38 + thr * 262}
+                  y2="160"
+                  stroke={thr === 0.35 ? "#f59e0b" : "#60a5fa"}
+                  strokeDasharray="3 3"
+                  strokeWidth="1.1"
+                />
+              ))}
+              {optPoint && (
+                <circle
+                  cx={38 + optPoint.threshold * 262}
+                  cy={158 - ((optPoint.expectedLossPer10kInr - minCost) / costSpan) * 134}
+                  r="4.5"
+                  fill="#fb7185"
+                />
+              )}
+              <text x="169" y="180" textAnchor="middle" className="fill-slate-400 text-[9px] font-mono">
+                Hold Threshold (0.05 – 0.95)
+              </text>
+              <text x="12" y="92" transform="rotate(-90 12 92)" textAnchor="middle" className="fill-slate-400 text-[9px] font-mono">
+                Loss (₹ / 10k tx)
+              </text>
+            </svg>
+            <div className="flex flex-wrap gap-4 text-[10px] font-mono text-slate-300">
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-full bg-rose-400" /> Optimal t={hard.costAnalysisHard.optimalThreshold.toFixed(2)}
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-2.5 h-0.5 bg-amber-400" /> t=0.35
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-2.5 h-0.5 bg-blue-400" /> t=0.72
+              </span>
+            </div>
           </div>
         </div>
       )}
@@ -367,6 +620,93 @@ export function MetricsView() {
               </div>
             ))}
           </div>
+        </div>
+      )}
+
+      {/* Load Test, Hardening & Retraining Feedback Queue */}
+      {(loadTest || feedback) && (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          {loadTest && (
+            <div className="bg-[#0c1728]/90 border border-[#1b2c46] rounded-2xl p-5 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-sm font-bold text-white flex items-center gap-2">
+                  <Gauge className="w-4 h-4 text-emerald-300" />
+                  Concurrent Load Test &amp; Hardening
+                </h3>
+                <span className="text-[11px] font-mono text-emerald-300">
+                  {loadTest.succeeded201}/{loadTest.totalRequests} ok ({loadTest.errorRatePct}% err)
+                </span>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-center font-mono">
+                {[
+                  { k: "Throughput", v: `${loadTest.throughputReqPerSec} r/s`, col: "text-teal-300" },
+                  { k: "HTTP p50", v: `${loadTest.latencyMs.p50} ms`, col: "text-cyan-300" },
+                  { k: "HTTP p95", v: `${loadTest.latencyMs.p95} ms`, col: "text-amber-300" },
+                  { k: "HTTP p99", v: `${loadTest.latencyMs.p99} ms`, col: "text-rose-300" },
+                ].map((m) => (
+                  <div key={m.k} className="rounded-xl bg-[#081220] border border-[#192a43] py-2.5 px-2">
+                    <div className={`text-sm font-bold ${m.col}`}>{m.v}</div>
+                    <div className="text-[10px] font-sans text-slate-400 mt-0.5">{m.k}</div>
+                  </div>
+                ))}
+              </div>
+              <p className="text-[11px] text-slate-400 leading-relaxed">
+                {loadTest.concurrency} concurrent workers · <span className="font-mono text-slate-300">{loadTest.mode}</span>.
+                Includes rate limiting (<span className="font-mono">20/min</span> auth, <span className="font-mono">60/min</span>{" "}
+                check), <span className="font-mono">X-Request-Id</span> structured logs, and production{" "}
+                <span className="font-mono">AUTH_SECRET</span> fail-fast guard.
+              </p>
+            </div>
+          )}
+
+          {feedback && (
+            <div className="bg-[#0c1728]/90 border border-[#1b2c46] rounded-2xl p-5 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-sm font-bold text-white flex items-center gap-2">
+                  <ShieldCheck className="w-4 h-4 text-teal-300" />
+                  Analyst Feedback Retraining Queue
+                </h3>
+                <a
+                  href={getFeedbackExportUrl()}
+                  download="finguard-feedback-labels.jsonl"
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-medium bg-teal-500/15 hover:bg-teal-500/25 border border-teal-500/40 text-teal-200"
+                >
+                  <Download className="w-3 h-3" />
+                  Export JSONL
+                </a>
+              </div>
+              <div className="grid grid-cols-3 gap-2.5 text-center font-mono">
+                <div className="rounded-xl bg-[#081220] border border-[#192a43] py-2.5 px-2">
+                  <div className="text-lg font-bold text-white">{feedback.totalLabels}</div>
+                  <div className="text-[10px] font-sans text-slate-400">Total Labels</div>
+                </div>
+                <div className="rounded-xl bg-[#081220] border border-[#192a43] py-2.5 px-2">
+                  <div className="text-lg font-bold text-rose-300">{feedback.confirmedFraudLabels}</div>
+                  <div className="text-[10px] font-sans text-slate-400">Fraud (label=1)</div>
+                </div>
+                <div className="rounded-xl bg-[#081220] border border-[#192a43] py-2.5 px-2">
+                  <div className="text-lg font-bold text-emerald-300">{feedback.releasedFalsePositiveLabels}</div>
+                  <div className="text-[10px] font-sans text-slate-400">Released FP (0)</div>
+                </div>
+              </div>
+              <div>
+                <div className="flex justify-between text-[10px] font-mono text-slate-400 mb-1">
+                  <span>Retrain readiness</span>
+                  <span>
+                    {feedback.totalLabels} / {feedback.readyForRetrainThreshold} labels
+                  </span>
+                </div>
+                <div className="w-full h-2 rounded-full bg-[#081220] border border-[#192a43] overflow-hidden">
+                  <div
+                    className="h-full bg-gradient-to-r from-teal-400 to-cyan-400 transition-all"
+                    style={{
+                      width: `${Math.min(100, (feedback.totalLabels / Math.max(1, feedback.readyForRetrainThreshold)) * 100)}%`,
+                    }}
+                  />
+                </div>
+              </div>
+            </div>
+          )}
         </div>
       )}
 
