@@ -99,8 +99,8 @@ export function MetricsView() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-lg font-bold text-white flex items-center gap-2">
-            <BarChart3 className="w-5 h-5 text-teal-300" />
-            Benchmark Evaluation, Calibration &amp; Drift Monitor
+            <BarChart3 className="w-5 h-5 text-slate-300" />
+            Model performance
           </h2>
           <p className="text-xs text-slate-400">
             Reproducible evaluation from{" "}

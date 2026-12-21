@@ -4,7 +4,7 @@ import {
   Home,
   Search,
   Settings,
-  ShieldCheck,
+  Shield,
   Sparkles,
   X,
 } from "lucide-react";
@@ -31,7 +31,7 @@ interface Props {
 const NAV_ITEMS: Array<{ id: AppRoute; label: string; Icon: typeof Home }> = [
   { id: "dashboard", label: "Dashboard", Icon: Home },
   { id: "investigations", label: "Investigations", Icon: Search },
-  { id: "analytics", label: "Analytics", Icon: BarChart3 },
+  { id: "analytics", label: "Model performance", Icon: BarChart3 },
   { id: "policy", label: "Policy Assistant", Icon: Sparkles },
   { id: "docs", label: "Docs", Icon: FileText },
   { id: "settings", label: "Settings", Icon: Settings },
@@ -48,30 +48,22 @@ export function Sidebar({
   onCloseMobile,
 }: Props) {
   const content = (
-    <div className="flex flex-col h-full bg-[#071121] border-r border-[#162742] w-60 shrink-0 relative overflow-hidden">
-      {/* Subtle bottom glowing wave */}
-      <div className="pointer-events-none absolute -bottom-16 -left-10 w-64 h-48 rounded-full bg-blue-600/15 blur-3xl" />
-
+    <div className="flex flex-col h-full bg-[#0a0f18] border-r border-slate-800/80 w-60 shrink-0">
       {/* Brand Header */}
-      <div className="px-5 pt-6 pb-5 flex items-center justify-between gap-2">
+      <div className="px-5 pt-5 pb-5 flex items-center justify-between gap-2">
         <button
           onClick={() => {
             onNavigate("dashboard");
             onCloseMobile();
           }}
-          className="flex items-center gap-3 text-left cursor-pointer"
+          className="flex items-center gap-2.5 text-left cursor-pointer"
         >
-          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-teal-300 via-cyan-400 to-blue-600 flex items-center justify-center shadow-lg shadow-blue-500/25 shrink-0">
-            <ShieldCheck className="w-5 h-5 text-[#04101d]" />
+          <div className="w-8 h-8 rounded-lg bg-slate-800 border border-slate-700 flex items-center justify-center shrink-0">
+            <Shield className="w-4 h-4 text-slate-200" />
           </div>
-          <div>
-            <div className="text-lg font-extrabold text-white tracking-tight leading-none">
-              FinGuard
-            </div>
-            <div className="text-[10px] text-slate-400 mt-1 tracking-wide">
-              Secure. Analyze. Protect.
-            </div>
-          </div>
+          <span className="text-base font-semibold text-white tracking-tight">
+            FinGuard
+          </span>
         </button>
 
         <button
@@ -93,24 +85,18 @@ export function Sidebar({
                 onNavigate(id);
                 onCloseMobile();
               }}
-              className={`w-full flex items-center justify-between gap-2.5 px-3.5 py-2.5 rounded-xl text-sm font-medium transition cursor-pointer ${
+              className={`w-full flex items-center justify-between gap-2.5 px-3 py-2 rounded-lg text-sm font-medium transition cursor-pointer ${
                 isActive
-                  ? "bg-gradient-to-r from-blue-600 to-blue-500 text-white shadow-lg shadow-blue-600/30"
-                  : "text-slate-300 hover:text-white hover:bg-[#10203a]"
+                  ? "bg-slate-800 text-white border border-slate-700"
+                  : "text-slate-400 hover:text-slate-100 hover:bg-slate-900 border border-transparent"
               }`}
             >
-              <span className="flex items-center gap-3">
+              <span className="flex items-center gap-2.5">
                 <Icon className="w-4 h-4 shrink-0" />
                 <span>{label}</span>
               </span>
               {id === "investigations" && awaitingCount > 0 && (
-                <span
-                  className={`px-1.5 py-0.5 text-[10px] font-bold rounded-full ${
-                    isActive
-                      ? "bg-white/20 text-white"
-                      : "bg-rose-500/20 text-rose-300 border border-rose-500/40"
-                  }`}
-                >
+                <span className="px-1.5 py-0.5 text-[10px] font-mono font-semibold rounded-full bg-red-500/15 text-red-300 border border-red-500/40">
                   {awaitingCount}
                 </span>
               )}
@@ -119,23 +105,23 @@ export function Sidebar({
         })}
       </nav>
 
-      {/* Bottom System Online Card */}
-      <div className="p-4 relative z-10">
-        <div className="rounded-xl bg-[#0b182e]/90 border border-[#1d3254] p-3.5 space-y-1.5">
-          <div className="flex items-center gap-2 text-xs font-semibold text-white">
+      {/* Bottom System Status */}
+      <div className="p-4">
+        <div className="rounded-lg bg-slate-900/70 border border-slate-800 p-3 space-y-1">
+          <div className="flex items-center gap-2 text-xs font-medium text-slate-200">
             <span
-              className={`w-2.5 h-2.5 rounded-full ${
-                mlOnline ? "bg-emerald-400 shadow-[0_0_8px_#34d399]" : "bg-amber-400"
+              className={`w-2 h-2 rounded-full ${
+                mlOnline ? "bg-slate-300" : "bg-amber-400"
               }`}
             />
-            <span>{mlOnline ? "System Online" : "Parity Mode"}</span>
+            <span>{mlOnline ? "Scoring online" : "Parity fallback"}</span>
           </div>
           <div className="text-[11px] text-slate-400 leading-snug">
-            {mlOnline ? "FastAPI ML active" : "Local ML fallback"} ·{" "}
-            {llmMode === "claude_api" ? "Claude API" : "Grounded Synth"}
+            {mlOnline ? "FastAPI ML active" : "Local scorer"} ·{" "}
+            {llmMode === "claude_api" ? "Claude API" : "Grounded synth"}
           </div>
-          <div className="text-[10px] font-mono text-slate-500 pt-1 border-t border-[#182942]">
-            Updated: {lastUpdated}
+          <div className="text-[10px] font-mono text-slate-500 pt-1 border-t border-slate-800">
+            Updated {lastUpdated}
           </div>
         </div>
       </div>
@@ -144,13 +130,11 @@ export function Sidebar({
 
   return (
     <>
-      {/* Desktop persistent sidebar */}
       <aside className="hidden lg:flex h-screen sticky top-0 shrink-0">{content}</aside>
 
-      {/* Mobile slide-over sidebar */}
       {mobileOpen && (
         <div className="fixed inset-0 z-50 lg:hidden flex">
-          <div className="fixed inset-0 bg-black/65 backdrop-blur-sm" onClick={onCloseMobile} />
+          <div className="fixed inset-0 bg-black/65" onClick={onCloseMobile} />
           <div className="relative z-10 h-full">{content}</div>
         </div>
       )}

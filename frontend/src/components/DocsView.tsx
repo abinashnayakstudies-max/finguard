@@ -122,7 +122,7 @@ const FEATURES = [
       "Displays reproducible offline benchmark results from ml-service/artifacts/metrics.json (PR-AUC, Recall @ 80% Precision, ML p50/p95 latency, RAG Hit@3 & faithfulness, 3-tier FP drop, escalation rate), live session funnel counts, and PSI drift bars.",
     howToUse:
       "Trigger several attack scenarios, then click Refresh to watch the Live Session Funnel Breakdown and Population Stability Index (PSI) drift status update dynamically.",
-    action: { label: "Open Metrics & Drift", type: "tab" as const, target: "analytics" as AppRoute },
+    action: { label: "Open Model performance", type: "tab" as const, target: "analytics" as AppRoute },
   },
 ];
 
