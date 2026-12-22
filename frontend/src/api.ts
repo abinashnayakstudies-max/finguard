@@ -1,9 +1,18 @@
-import { AuditEntry, AuthUser, InvestigationCase, MetricsResponse, PolicyCitation, ScenarioType, UserRole } from "./types";
+import { AuditEntry, AuthUser, InvestigationCase, MetricsResponse, PolicyCitation, ScenarioType } from "./types";
 
 const API_BASE = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/, "") ?? "";
+const TOKEN_KEY = "finguard_auth_token";
 
 function url(path: string) {
   return `${API_BASE}${path}`;
+}
+
+function authHeaders(extra?: Record<string, string>): Record<string, string> {
+  const token = typeof localStorage !== "undefined" ? localStorage.getItem(TOKEN_KEY) : null;
+  return {
+    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    ...(extra ?? {}),
+  };
 }
 
 export async function loginUser(email: string, password: string): Promise<{ user: AuthUser; token: string }> {
@@ -52,13 +61,12 @@ export async function registerUser(
   name: string,
   email: string,
   password: string,
-  role: UserRole,
-  verificationToken?: string
+  verificationToken: string
 ): Promise<{ user: AuthUser; token: string }> {
   const res = await fetch(url("/api/auth/register"), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ name, email, password, role, verificationToken }),
+    body: JSON.stringify({ name, email, password, verificationToken }),
   });
   const data = await res.json();
   if (!res.ok) throw new Error(data.error || "Registration failed");
@@ -141,50 +149,69 @@ export async function toggleSimulator(running?: boolean): Promise<boolean> {
 export async function submitDecision(
   caseId: string,
   decision: "APPROVE_FREEZE_STR" | "RELEASE_FALSE_POSITIVE",
-  approvedBy: string,
   notes: string
 ): Promise<InvestigationCase> {
   const res = await fetch(url(`/api/cases/${caseId}/decision`), {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ decision, approvedBy, notes }),
+    headers: authHeaders({ "Content-Type": "application/json" }),
+    body: JSON.stringify({ decision, notes }),
   });
-  if (!res.ok) throw new Error("Failed to submit decision");
   const data = await res.json();
+  if (!res.ok) throw new Error(data.error || "Failed to submit decision");
   return data.caseItem as InvestigationCase;
 }
 
 export async function submitDispute(caseId: string, reason: string): Promise<InvestigationCase> {
   const res = await fetch(url(`/api/cases/${caseId}/dispute`), {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: authHeaders({ "Content-Type": "application/json" }),
     body: JSON.stringify({ reason }),
   });
-  if (!res.ok) throw new Error("Failed to submit dispute");
   const data = await res.json();
+  if (!res.ok) throw new Error(data.error || "Failed to submit dispute");
   return data.caseItem as InvestigationCase;
 }
 
 export async function fetchStrExport(caseId: string) {
-  const res = await fetch(url(`/api/cases/${caseId}/str`));
+  const res = await fetch(url(`/api/cases/${caseId}/str`), {
+    headers: authHeaders(),
+  });
   if (!res.ok) throw new Error("Failed to export STR");
   return res.json();
 }
 
 export async function fetchAudit(): Promise<AuditEntry[]> {
-  const res = await fetch(url("/api/audit"));
+  const res = await fetch(url("/api/audit"), {
+    headers: authHeaders(),
+  });
+  if (!res.ok) throw new Error("Failed to load audit log");
   const data = await res.json();
   return data.logs as AuditEntry[];
+}
+
+export async function downloadFeedbackExport(): Promise<void> {
+  const res = await fetch(url("/api/feedback/export"), {
+    headers: authHeaders(),
+  });
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({ error: "Export failed" }));
+    throw new Error(body.error || "Principal Officer role required to export feedback JSONL.");
+  }
+  const blob = await res.blob();
+  const objUrl = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = objUrl;
+  a.download = "finguard-feedback-labels.jsonl";
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(objUrl);
 }
 
 export async function fetchMetrics(): Promise<MetricsResponse> {
   const res = await fetch(url("/api/metrics"));
   if (!res.ok) throw new Error("Failed to load metrics");
   return res.json();
-}
-
-export function getFeedbackExportUrl(): string {
-  return url("/api/feedback/export");
 }
 
 export async function askPolicyChat(question: string): Promise<{

@@ -1,30 +1,32 @@
 import { useState } from "react";
 import { CheckCircle2, Lock, ShieldAlert, UserCheck, XCircle, EyeOff } from "lucide-react";
-import { InvestigationCase } from "../types";
+import { InvestigationCase, UserRole } from "../types";
 
 interface Props {
   caseItem: InvestigationCase;
-  currentUserName?: string;
+  currentUserRole?: UserRole;
+  currentUserLabel?: string;
   onDecide: (
     decision: "APPROVE_FREEZE_STR" | "RELEASE_FALSE_POSITIVE",
-    approvedBy: string,
     notes: string
   ) => Promise<void>;
   onExportStr: () => void;
 }
 
-export function AgentTracePanel({ caseItem, currentUserName, onDecide, onExportStr }: Props) {
-  const [analystName, setAnalystName] = useState(
-    currentUserName || "Principal Officer — BFSI Risk"
-  );
+export function AgentTracePanel({ caseItem, currentUserRole, currentUserLabel, onDecide, onExportStr }: Props) {
   const [notes, setNotes] = useState("");
   const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const isOfficer = currentUserRole === "PRINCIPAL_OFFICER";
 
   const handleDecision = async (decision: "APPROVE_FREEZE_STR" | "RELEASE_FALSE_POSITIVE") => {
+    setError(null);
     setSaving(true);
     try {
-      await onDecide(decision, analystName.trim() || "Fraud Analyst", notes.trim());
+      await onDecide(decision, notes.trim());
       setNotes("");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to record decision.");
     } finally {
       setSaving(false);
     }
@@ -63,26 +65,28 @@ export function AgentTracePanel({ caseItem, currentUserName, onDecide, onExportS
 
         {canDecide ? (
           <div className="space-y-2.5">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              <input
-                value={analystName}
-                onChange={(e) => setAnalystName(e.target.value)}
-                placeholder="Approving Officer Name"
-                className="px-3 py-2 rounded-lg bg-[#060d18] border border-[#1f3454] text-xs text-white focus:outline-none focus:border-teal-400"
-              />
-              <input
-                value={notes}
-                onChange={(e) => setNotes(e.target.value)}
-                placeholder="Optional audit justification note..."
-                className="px-3 py-2 rounded-lg bg-[#060d18] border border-[#1f3454] text-xs text-white focus:outline-none focus:border-teal-400"
-              />
+            <div className="text-[11px] font-mono text-slate-400">
+              Signed-in actor (verified server-side):{" "}
+              <span className="text-slate-200">{currentUserLabel || "Authenticated User"}</span>
             </div>
+            <input
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+              placeholder="Optional audit justification note..."
+              className="w-full px-3 py-2 rounded-lg bg-[#060d18] border border-[#1f3454] text-xs text-white focus:outline-none focus:border-teal-400"
+            />
+            {error && (
+              <div className="text-xs text-red-200 bg-red-500/15 border border-red-500/35 rounded-lg px-3 py-2">
+                {error}
+              </div>
+            )}
 
-            <div className="flex flex-wrap gap-2">
+            <div className="flex flex-wrap gap-2 items-center">
               <button
-                disabled={saving}
+                disabled={saving || !isOfficer}
+                title={isOfficer ? "Approve debit freeze & queue STR" : "Requires PRINCIPAL_OFFICER role"}
                 onClick={() => handleDecision("APPROVE_FREEZE_STR")}
-                className="flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-bold bg-rose-500 hover:bg-rose-400 text-white transition cursor-pointer disabled:opacity-50"
+                className="flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-bold bg-rose-500 hover:bg-rose-400 text-white transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
               >
                 <ShieldAlert className="w-4 h-4" />
                 Approve Debit Freeze + Queue STR
@@ -95,6 +99,11 @@ export function AgentTracePanel({ caseItem, currentUserName, onDecide, onExportS
                 <XCircle className="w-4 h-4" />
                 Release as False Positive
               </button>
+              {!isOfficer && (
+                <span className="text-[11px] text-amber-300">
+                  Freeze approval requires <span className="font-mono">PRINCIPAL_OFFICER</span> role.
+                </span>
+              )}
             </div>
           </div>
         ) : (

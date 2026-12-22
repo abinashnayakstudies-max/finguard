@@ -11,7 +11,7 @@ function sigmoid(x: number): number {
   return 1 / (1 + Math.exp(-x));
 }
 
-function computeLocalParityScore(event: UpiEvent): MlScoreResult {
+function computeHeuristicFallbackScore(event: UpiEvent): MlScoreResult {
   const t0 = performance.now();
   const amountRatio = Math.min(40, event.amount / Math.max(50, event.senderAvgAmount30d));
   const drainRatio = Math.min(1, event.amount / Math.max(event.amount, event.oldBalanceOrig));
@@ -159,13 +159,13 @@ function computeLocalParityScore(event: UpiEvent): MlScoreResult {
     ruleBaselineScore: ruleScore,
     tier,
     escalateToAgent: tier === "HOLD",
-    modelEngine: "calibrated_local_parity_gbdt",
-    modelVersion: "finguard-v1.0.0",
-    scoringSource: "local_parity_scorer",
+    modelEngine: "heuristic_fallback",
+    modelVersion: "finguard-heuristic-v1",
+    scoringSource: "heuristic_fallback",
     latencyMs: elapsed,
     scoreOnlyMs: elapsed,
     explanation: {
-      explainer: "marginal_log_odds_attribution",
+      explainer: "heuristic_weight_attribution",
       baseScore: score,
       shapFactors,
       counterfactuals,
@@ -204,7 +204,7 @@ export async function scoreTransaction(event: UpiEvent): Promise<MlScoreResult> 
     });
 
     if (!resp.ok) {
-      return computeLocalParityScore(event);
+      return computeHeuristicFallbackScore(event);
     }
 
     const data = (await resp.json()) as MlScoreResult;
@@ -213,7 +213,7 @@ export async function scoreTransaction(event: UpiEvent): Promise<MlScoreResult> 
       scoringSource: "ml_microservice",
     };
   } catch {
-    return computeLocalParityScore(event);
+    return computeHeuristicFallbackScore(event);
   } finally {
     clearTimeout(timeout);
   }

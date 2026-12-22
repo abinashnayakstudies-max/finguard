@@ -33,7 +33,7 @@ export function ExplainPanel({ caseItem }: Props) {
           </div>
           <div className="text-[11px] text-slate-400 mt-0.5">
             Tier: <span className="text-white font-semibold">{score.tier}</span> ·{" "}
-            {score.scoringSource === "ml_microservice" ? "FastAPI" : "Parity Scorer"}
+            {score.scoringSource === "ml_microservice" ? "FastAPI ML" : "Heuristic Fallback"}
           </div>
         </div>
 

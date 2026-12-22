@@ -71,7 +71,7 @@ All features are computed strictly **before settlement** (`< t_tx`), excluding `
 | `0.70` *(clean `t_hold`)* | `90.3%` | `75.2%` | `121` | `13` | `2,626` | `40` | `478.6` |
 | `0.72` | `90.2%` | `74.5%` | `120` | `13` | `2,626` | `41` | `475.0` |
 
-- **Cost-Based Threshold (`FN = ₹15,000`, `FP Hold = ₹400`):** Optimal hard-split threshold is **`t = 0.45`**, yielding minimum expected loss of **`₹1,619,286 / 10k tx`** (`FP = 46`, `FN = 29`).
+- **Cost-Based Threshold (`FN = ₹15,000`, `FP Hold = ₹400`):** Threshold selected strictly on the **hard validation split** is **`t = 0.25`** (`val ₹1,999,286 / 10k tx`), yielding an **untouched hard test loss of `₹1,641,429 / 10k tx`** (`FP = 174`, `FN = 26`).
 
 ### Leave-One / Two-Typology-Out (Zero-Shot Recall @ `t_hold = 0.70`)
 
@@ -95,5 +95,6 @@ All features are computed strictly **before settlement** (`< t_tx`), excluding `
 
 ## 6. Monitoring, Feedback & Governance
 - **Drift Detection (`ml-service/scripts/drift_demo.py`):** PSI/KS checks across all 16 features (`healthy maxPSI = 0.1031` → `shifted wave maxPSI = 5.1331`, triggering `drifted` alert across 9 features).
-- **Retraining Feedback Loop (`backend/src/services/feedback.ts`):** Every officer `APPROVE_FREEZE_STR` (`label = 1`) and `RELEASE_FALSE_POSITIVE` (`label = 0`) appends a JSONL record exposed via `GET /api/feedback/stats` and `GET /api/feedback/export`.
+- **Fallback Scorer Disclosure:** When the Python FastAPI ML service is unreachable, Node degrades to **`heuristic_fallback`** — a hand-weighted logistic formula, **not** a trained GBDT.
+- **Retraining Feedback Loop (`backend/src/services/feedback.ts`):** Every verified officer `APPROVE_FREEZE_STR` (`label = 1`, `PRINCIPAL_OFFICER` only) and `RELEASE_FALSE_POSITIVE` (`label = 0`) appends a JSONL record exposed via authenticated `GET /api/feedback/stats` and officer-only `GET /api/feedback/export`.
 - **Privacy & Oversight:** DPDP Act 2023 PII masking gateway strips Name, VPA, Email, Phone, Account, Aadhaar, and PAN before LLM escalation. Mandatory human sign-off prevents autonomous permanent freezes.

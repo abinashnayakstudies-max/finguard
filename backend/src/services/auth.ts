@@ -104,8 +104,7 @@ class AuthService {
     name: string;
     email: string;
     password: string;
-    role?: UserRole;
-    emailVerified?: boolean;
+    emailVerified: boolean;
   }): {
     user: PublicUser;
     token: string;
@@ -119,8 +118,9 @@ class AuthService {
       userId: `USR-${crypto.randomBytes(4).toString("hex").toUpperCase()}`,
       name: params.name.trim(),
       email,
-      role: params.role ?? "FRAUD_ANALYST",
-      emailVerified: Boolean(params.emailVerified),
+      // Roles are strictly server-assigned; self-registered users always start as FRAUD_ANALYST
+      role: "FRAUD_ANALYST",
+      emailVerified: params.emailVerified,
       salt,
       passwordHash: hashPassword(params.password, salt),
       createdAt: new Date().toISOString(),

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { CheckCircle2, Eye, EyeOff, Loader2, MailCheck, ShieldCheck, UserCheck } from "lucide-react";
 import { fetchHealth, loginUser, registerUser, sendEmailOtp, verifyEmailOtp } from "../api";
-import { AuthUser, UserRole } from "../types";
+import { AuthUser } from "../types";
 
 interface Props {
   onAuthenticated: (user: AuthUser, token: string) => void;
@@ -12,7 +12,6 @@ export function LoginView({ onAuthenticated }: Props) {
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [role, setRole] = useState<UserRole>("FRAUD_ANALYST");
   const [showPw, setShowPw] = useState(false);
   const [loading, setLoading] = useState(false);
   const [wakingServer, setWakingServer] = useState(false);
@@ -124,7 +123,7 @@ export function LoginView({ onAuthenticated }: Props) {
       const res =
         mode === "login"
           ? await loginUser(email, password)
-          : await registerUser(name, email, password, role, verificationToken ?? undefined);
+          : await registerUser(name, email, password, verificationToken!);
       onAuthenticated(res.user, res.token);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Authentication failed.");
@@ -336,17 +335,11 @@ export function LoginView({ onAuthenticated }: Props) {
                 </label>
 
                 {mode === "register" && (
-                  <label className="block space-y-1.5">
-                    <span className="text-xs font-medium text-slate-200">Role</span>
-                    <select
-                      value={role}
-                      onChange={(e) => setRole(e.target.value as UserRole)}
-                      className="w-full px-3.5 py-2.5 rounded-lg bg-[#0d1c34] border border-[#2a426a] text-white text-sm focus:outline-none focus:ring-2 focus:ring-cyan-400"
-                    >
-                      <option value="FRAUD_ANALYST">Fraud Analyst (Investigate &amp; Triage)</option>
-                      <option value="PRINCIPAL_OFFICER">Principal Officer (Approve Freeze &amp; STR)</option>
-                    </select>
-                  </label>
+                  <p className="text-[11px] text-slate-400 bg-slate-900/60 border border-slate-700/70 rounded-lg px-3 py-2">
+                    New accounts are assigned the <span className="font-mono text-slate-200">FRAUD_ANALYST</span>{" "}
+                    role server-side. Only <span className="font-mono text-slate-200">PRINCIPAL_OFFICER</span> accounts
+                    may approve debit freezes or export feedback labels.
+                  </p>
                 )}
               </>
             )}

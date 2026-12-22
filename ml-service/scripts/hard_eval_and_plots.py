@@ -76,25 +76,45 @@ def threshold_report(y_true: np.ndarray, probs: np.ndarray, threshold: float) ->
     }
 
 
-def cost_analysis(y_true: np.ndarray, probs: np.ndarray, cost_fn: float = 15000.0, cost_fp: float = 400.0) -> dict:
+def cost_analysis_val_to_test(
+    y_val: np.ndarray,
+    val_probs: np.ndarray,
+    y_test: np.ndarray,
+    test_probs: np.ndarray,
+    cost_fn: float = 15000.0,
+    cost_fp: float = 400.0,
+) -> dict:
+    """Select the cost-optimal threshold strictly on VALIDATION, then evaluate loss once on TEST."""
     grid = np.linspace(0.05, 0.95, 37)
-    rows = []
+    val_rows = []
+    test_rows = []
     for t in grid:
-        preds = (probs >= t).astype(int)
-        tn, fp, fn, tp = confusion_matrix(y_true, preds, labels=[0, 1]).ravel()
-        loss_per_10k = ((fn * cost_fn + fp * cost_fp) / len(y_true)) * 10_000
-        rows.append({
+        v_tn, v_fp, v_fn, v_tp = confusion_matrix(y_val, (val_probs >= t).astype(int), labels=[0, 1]).ravel()
+        v_loss = ((v_fn * cost_fn + v_fp * cost_fp) / len(y_val)) * 10_000
+        val_rows.append({"threshold": round(float(t), 3), "valLossPer10kInr": round(float(v_loss), 0)})
+
+        t_tn, t_fp, t_fn, t_tp = confusion_matrix(y_test, (test_probs >= t).astype(int), labels=[0, 1]).ravel()
+        t_loss = ((t_fn * cost_fn + t_fp * cost_fp) / len(y_test)) * 10_000
+        test_rows.append({
             "threshold": round(float(t), 3),
-            "expectedLossPer10kInr": round(float(loss_per_10k), 0),
-            "fp": int(fp),
-            "fn": int(fn),
+            "expectedLossPer10kInr": round(float(t_loss), 0),
+            "fp": int(t_fp),
+            "fn": int(t_fn),
         })
-    best = min(rows, key=lambda r: r["expectedLossPer10kInr"])
+
+    best_val = min(val_rows, key=lambda r: r["valLossPer10kInr"])
+    chosen_t = best_val["threshold"]
+    test_at_chosen = next(r for r in test_rows if r["threshold"] == chosen_t)
     return {
         "assumptions": {"costMissedFraudInr": cost_fn, "costFalseHoldInr": cost_fp},
-        "optimalThreshold": best["threshold"],
-        "minExpectedLossPer10kInr": best["expectedLossPer10kInr"],
-        "curve": rows,
+        "selectionSplit": "validation (hard seed=42)",
+        "evaluationSplit": "untouched test (hard seed=42)",
+        "optimalThreshold": chosen_t,
+        "valExpectedLossPer10kInr": best_val["valLossPer10kInr"],
+        "minExpectedLossPer10kInr": test_at_chosen["expectedLossPer10kInr"],
+        "testFpAtOptimal": test_at_chosen["fp"],
+        "testFnAtOptimal": test_at_chosen["fn"],
+        "curve": test_rows,
     }
 
 
@@ -132,7 +152,7 @@ def plot_cost_curve(cost_obj: dict, out_path: Path) -> None:
     ax.plot(xs, ys, color="#2dd4bf", linewidth=2.4, label="Expected Loss (Hard/Noisy Test)")
     opt_t = cost_obj["optimalThreshold"]
     opt_y = cost_obj["minExpectedLossPer10kInr"] / 1000.0
-    ax.scatter([opt_t], [opt_y], color="#fb7185", s=65, zorder=5, label=f"Optimal t={opt_t} (₹{opt_y:.0f}k / 10k tx)")
+    ax.scatter([opt_t], [opt_y], color="#fb7185", s=65, zorder=5, label=f"Val-selected t={opt_t} (test ₹{opt_y:.0f}k / 10k tx)")
     ax.axvline(0.35, color="#f59e0b", linestyle="--", alpha=0.65, label="Legacy t=0.35")
     ax.axvline(0.72, color="#60a5fa", linestyle=":", alpha=0.75, label="Legacy t=0.72")
     ax.set_title("Cost-Based Threshold Analysis (FN = ₹15,000 vs FP Hold = ₹400)", fontsize=11, color="#f8fafc", fontweight="bold")
@@ -187,13 +207,15 @@ def main() -> None:
         hgb_aps.append(float(average_precision_score(hy, g_p)))
 
         if seed == 42:
-            hard_snapshot = (hy, r_p, l_p, g_p)
+            h_vy = h_va["label"].to_numpy(int)
+            g_vp = hgb_h.predict_proba(h_va[FEATURE_NAMES].to_numpy(float))[:, 1]
+            hard_snapshot = (h_vy, g_vp, hy, r_p, l_p, g_p)
 
-    hy, h_rule_p, h_lr_p, h_hgb_p = hard_snapshot
+    h_vy, h_val_hgb_p, hy, h_rule_p, h_lr_p, h_hgb_p = hard_snapshot
 
     # Threshold reports (0.35, 0.55, 0.70, 0.72) on the hard/noisy test split
     thresholds_hard = [threshold_report(hy, h_hgb_p, t) for t in (0.35, 0.55, 0.70, 0.72)]
-    cost_hard = cost_analysis(hy, h_hgb_p, cost_fn=15000.0, cost_fp=400.0)
+    cost_hard = cost_analysis_val_to_test(h_vy, h_val_hgb_p, hy, h_hgb_p, cost_fn=15000.0, cost_fp=400.0)
 
     # Generate real charts
     plot_pr_curves(
@@ -243,7 +265,11 @@ def main() -> None:
     print("\n--- Thresholds on Hard/Noisy Test Split (seed=42) ---")
     for tr in thresholds_hard:
         print(f"  t={tr['threshold']:.2f}  P={tr['precision']:.3f}  R={tr['recall']:.3f}  CM={tr['confusionMatrix']}  workload={tr['alertsPer10kTx']}/10k tx")
-    print(f"\nCost-optimal threshold: t={cost_hard['optimalThreshold']} -> ₹{cost_hard['minExpectedLossPer10kInr']:,.0f} / 10k tx")
+    print(
+        f"\nVal-selected cost threshold: t={cost_hard['optimalThreshold']} "
+        f"(val ₹{cost_hard['valExpectedLossPer10kInr']:,.0f} -> test ₹{cost_hard['minExpectedLossPer10kInr']:,.0f} / 10k tx, "
+        f"test FP={cost_hard['testFpAtOptimal']}, FN={cost_hard['testFnAtOptimal']})"
+    )
     print(f"Saved charts to {IMAGES_DIR} and report to {out_json}")
 
 

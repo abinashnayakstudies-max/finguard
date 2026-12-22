@@ -114,7 +114,7 @@ export function Sidebar({
                 mlOnline ? "bg-slate-300" : "bg-amber-400"
               }`}
             />
-            <span>{mlOnline ? "Scoring online" : "Parity fallback"}</span>
+            <span>{mlOnline ? "Scoring online" : "Heuristic fallback"}</span>
           </div>
           <div className="text-[11px] text-slate-400 leading-snug">
             {mlOnline ? "FastAPI ML active" : "Local scorer"} ·{" "}

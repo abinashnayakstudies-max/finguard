@@ -76,7 +76,7 @@ export interface MlScoreResult {
   escalateToAgent: boolean;
   modelEngine: string;
   modelVersion: string;
-  scoringSource: "ml_microservice" | "local_parity_scorer";
+  scoringSource: "ml_microservice" | "heuristic_fallback";
   latencyMs: number;
   scoreOnlyMs: number;
   explanation: {
@@ -199,7 +199,7 @@ export interface AuditEntry {
   timestamp: string;
   caseId: string;
   txId: string;
-  actor: "SYSTEM_ML" | "LANGGRAPH_AGENT" | "HUMAN_ANALYST" | "CUSTOMER";
+  actor: "SYSTEM_ML" | "LANGGRAPH_AGENT" | "HUMAN_ANALYST" | "CUSTOMER" | `USER:${string}`;
   action: string;
   details: string;
   citedCirculars: string[];

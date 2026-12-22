@@ -48,7 +48,7 @@ export function SettingsView({ user, mlOnline, llmMode, onLogout }: Props) {
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
           {[
-            { k: "ML Scoring Engine", v: mlOnline ? "FastAPI Microservice (:8000)" : "Local Parity Scorer" },
+            { k: "ML Scoring Engine", v: mlOnline ? "FastAPI Microservice (:8000)" : "Heuristic Fallback (hand-weighted formula)" },
             { k: "Case Narrative LLM", v: llmMode === "claude_api" ? "Claude API (PII-masked)" : "Grounded Local Synthesizer" },
             { k: "Allow / Nudge Threshold", v: "0.55 (val-tuned; 30s warning)" },
             { k: "Hold / Agent Threshold", v: "0.70 (val-tuned; HITL gate)" },

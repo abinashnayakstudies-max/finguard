@@ -45,7 +45,11 @@
 4. **Mandatory Human Sign-Off + Closed-Loop Feedback:** AI can never permanently freeze an account alone (`RBI/DOS/2024-25/118 Clause 4.3`). Officer decisions (`APPROVE_FREEZE_STR` → `1`, `RELEASE_FALSE_POSITIVE` → `0`) export FIU-IND STR JSON and append directly to a **JSONL retraining dataset** (`/api/feedback/stats`, `/api/feedback/export`).
 
 ### Accessing the Live Demo
-Use the **1-click Demo Analyst / Principal Officer buttons** on the Sign-in screen (seeded server-side; credentials are intentionally omitted from this README), or create a custom account using **2-step Gmail / email OTP verification** (Demo OTP preview by default; set `SMTP_USER` + `SMTP_PASS` on Render for real inbox delivery).
+Two **public seeded demo accounts** are provided for reviewer convenience (both share the public demo password **`Demo@1234`**, shown on the Sign-in screen and hashed with `scrypt` in `backend/src/services/auth.ts` — intended **only** for this public demo, never production):
+- `analyst@finguard.ai` (`FRAUD_ANALYST` — investigate, dispute, release false positives)
+- `officer@finguard.ai` (`PRINCIPAL_OFFICER` — also approve debit freezes & export feedback JSONL)
+
+Custom accounts require **2-step Gmail / email OTP verification** (`Demo OTP preview` by default; set `SMTP_USER` + `SMTP_PASS` on Render for real inbox delivery) and are **always assigned `FRAUD_ANALYST` server-side**. Case decisions, disputes, STR exports, audit logs, and feedback endpoints require a verified Bearer token (`401`/`403`), and `approvedBy` is derived strictly from the signed token (never request body).
 
 ---
 
@@ -86,7 +90,7 @@ Evaluated on a **strict chronological split** by monotonic `timestamp_step` (`14
   <img src="./docs/images/cost_curve.png" alt="Cost-Based Hold Threshold Analysis" width="760" />
 </p>
 
-Assuming **`₹15,000` missed fraud loss (`FN`)** vs **`₹400` false hold friction/review cost (`FP`)**, the optimal hold threshold shifts to **`t = 0.45`**, minimizing expected loss to **`₹1,619,286 / 10k tx`** (`FP = 46`, `FN = 29`).
+Assuming **`₹15,000` missed fraud loss (`FN`)** vs **`₹400` false hold friction/review cost (`FP`)**, selecting the threshold strictly on the **hard validation split** picks **`t = 0.25`** (`val ₹1,999,286 / 10k tx`), yielding an **untouched test loss of `₹1,641,429 / 10k tx`** (`FP = 174`, `FN = 26`). *(Previously picking on test gave `t = 0.45` / `₹1,619k` — fixed so threshold selection never peeks at test data.)*
 
 ### 3. PaySim-Core Ablation & Real Kaggle PaySim (`6.36M` Scanned → `2.77M` Fraud-Bearing Rows)
 
@@ -118,7 +122,9 @@ All **`6,362,620`** rows of Kaggle PaySim are scanned. Following standard PaySim
   - **`200/200` succeeded (`0.0%` errors)** · **`52.5 req/s`** · **`p50 = 371.0 ms` / `p95 = 517.54 ms` / `p99 = 531.72 ms`**
   - *Honest bottleneck note:* End-to-end concurrent latency is dominated by synchronous JSON-file persistence (`fs.writeFileSync`) + ML connection-refuse fallback rather than model scoring (`0.45–21.8 ms`). A ready-to-run **`k6` script** is also included at [`tests/load/k6_finguard.js`](./tests/load/k6_finguard.js).
 - **Failure & Hardening Integration Tests (`backend/src/tests/runTests.ts`, `9/9` passing):**
-  - **ML microservice down:** gracefully degrades to `local_parity_scorer` without dropping payments.
+  - **ML microservice down:** gracefully degrades to **`heuristic_fallback`** (honestly labelled hand-weighted logistic formula, not a GBDT) without dropping payments.
+  - **Auth & RBAC enforced:** unauthenticated calls to case decisions, disputes, STR export, audit log, and feedback endpoints return **`401`**; `FRAUD_ANALYST` attempting freeze approval or feedback export returns **`403`**; `/auth/register` requires OTP and ignores client-supplied `role`; `approvedBy` comes strictly from the verified token (forged body ignored).
+  - **Honest missing-data reporting:** `/api/metrics` returns `drift.overallStatus = "unavailable"` / `maxPsi = null` and `avgFaithfulness = null` when data is missing (no fabricated healthy defaults).
   - **Rate limiting:** sliding-window limiter (`20 req/min` on auth/OTP, `60 req/min` on `/api/check`) returns `429` + `Retry-After`.
   - **Input validation:** malformed login, OTP, policy query, and officer decision payloads return strict `400` responses via `zod`.
   - **Production `AUTH_SECRET` guard:** verified `NODE_ENV=production` without a strong `AUTH_SECRET` (16+ chars) fails fast with exit code `1`.
@@ -155,7 +161,7 @@ All **`6,362,620`** rows of Kaggle PaySim are scanned. Following standard PaySim
 
 1. **Simulated Benchmarks (Not Live NPCI Traffic):** Both the synthetic UPI behavioral signals and Kaggle PaySim are simulated datasets; retrain and validate on real matured bank chargeback labels before making real-world accuracy claims.
 2. **Synchronous File Persistence Under Concurrency:** Local JSON persistence caps concurrent throughput (`52.5 req/s`, `p95 518 ms` at 20 VUs). Swap to PostgreSQL connection pooling + async Redis Streams queue for sub-50 ms HTTP tail latency.
-3. **Custom Auth & Server-Side RBAC:** Currently uses Node `scrypt` + HMAC Bearer tokens without refresh-token rotation, MFA, or server-side `401` enforcement on every mutating route (UI gates behind sign-in for demo ergonomics). Migrate to Auth0 / Clerk / Better Auth with `httpOnly; Secure` cookies and Maker-Checker dual approval.
+3. **Custom Auth Tradeoffs:** Uses Node `scrypt` + HMAC Bearer tokens with server-side RBAC, mandatory OTP on self-signup, and token-derived audit actors — still lacks refresh-token rotation, MFA, token revocation list, and Maker-Checker dual approval. Migrate to Auth0 / Clerk / Better Auth with `httpOnly; Secure` cookies for production.
 4. **Small Policy Corpus & Lexical Faithfulness:** 5 curated circulars / 18 chunks make retrieval easy; expand to full RBI Master Directions with dense embeddings + Qdrant + cross-encoder NLI claim verification.
 5. **Ephemeral Free-Tier Hosting:** Render free tier sleeps when idle and uses ephemeral disk (`feedback_labels.jsonl` and local store reset on redeploy). Attach managed Postgres + object storage for durable audit & retraining data.
 

@@ -1,11 +1,12 @@
 import { useEffect, useState } from "react";
 import { Activity, AlertTriangle, BarChart3, CheckCircle2, Database, Download, Gauge, Info, RefreshCw, ShieldCheck } from "lucide-react";
-import { fetchMetrics, getFeedbackExportUrl } from "../api";
+import { fetchMetrics, downloadFeedbackExport } from "../api";
 import { MetricsResponse } from "../types";
 
 export function MetricsView() {
   const [data, setData] = useState<MetricsResponse | null>(null);
   const [loading, setLoading] = useState(true);
+  const [exportError, setExportError] = useState<string | null>(null);
 
   const load = async () => {
     setLoading(true);
@@ -372,18 +373,20 @@ export function MetricsView() {
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="text-sm font-bold text-white">Cost-Based Hold Threshold Curve</h3>
               <span className="text-[11px] font-mono text-emerald-300 font-bold">
-                Optimal t = {hard.costAnalysisHard.optimalThreshold.toFixed(2)}
+                Val-selected t = {hard.costAnalysisHard.optimalThreshold.toFixed(2)}
               </span>
             </div>
             <p className="text-[11px] text-slate-400">
               Assumes <span className="font-mono text-slate-200">₹{hard.costAnalysisHard.assumptions.costMissedFraudInr.toLocaleString()}</span>{" "}
               missed fraud (FN) vs{" "}
               <span className="font-mono text-slate-200">₹{hard.costAnalysisHard.assumptions.costFalseHoldInr.toLocaleString()}</span>{" "}
-              false hold cost (FP). Min expected loss:{" "}
+              false hold cost (FP). Selected on <strong>validation</strong> → untouched test loss:{" "}
               <span className="font-mono text-emerald-300 font-semibold">
                 ₹{Math.round(hard.costAnalysisHard.minExpectedLossPer10kInr / 1000).toLocaleString()}k / 10k tx
               </span>
-              .
+              {typeof hard.costAnalysisHard.testFpAtOptimal === "number"
+                ? ` (FP=${hard.costAnalysisHard.testFpAtOptimal}, FN=${hard.costAnalysisHard.testFnAtOptimal}).`
+                : "."}
             </p>
             <svg viewBox="0 0 320 190" className="w-full h-44">
               <line x1="38" y1="160" x2="300" y2="160" stroke="#334155" strokeWidth="1" />
@@ -679,15 +682,27 @@ export function MetricsView() {
                   <ShieldCheck className="w-4 h-4 text-teal-300" />
                   Analyst Feedback Retraining Queue
                 </h3>
-                <a
-                  href={getFeedbackExportUrl()}
-                  download="finguard-feedback-labels.jsonl"
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-medium bg-teal-500/15 hover:bg-teal-500/25 border border-teal-500/40 text-teal-200"
+                <button
+                  type="button"
+                  onClick={async () => {
+                    setExportError(null);
+                    try {
+                      await downloadFeedbackExport();
+                    } catch (err) {
+                      setExportError(err instanceof Error ? err.message : "Export failed");
+                    }
+                  }}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-medium bg-teal-500/15 hover:bg-teal-500/25 border border-teal-500/40 text-teal-200 cursor-pointer"
                 >
                   <Download className="w-3 h-3" />
-                  Export JSONL
-                </a>
+                  Export JSONL (Officer)
+                </button>
               </div>
+              {exportError && (
+                <div className="text-[11px] text-amber-200 bg-amber-500/10 border border-amber-500/30 rounded-lg px-2.5 py-1.5">
+                  {exportError}
+                </div>
+              )}
               <div className="grid grid-cols-3 gap-2.5 text-center font-mono">
                 <div className="rounded-xl bg-[#081220] border border-[#192a43] py-2.5 px-2">
                   <div className="text-lg font-bold text-white">{feedback.totalLabels}</div>
@@ -730,13 +745,18 @@ export function MetricsView() {
             <div className="flex items-center gap-2">
               <CheckCircle2
                 className={`w-4 h-4 ${
-                  drift.overallStatus === "healthy" ? "text-emerald-400" : "text-amber-400"
+                  drift.overallStatus === "healthy"
+                    ? "text-emerald-400"
+                    : drift.overallStatus === "unavailable"
+                    ? "text-slate-400"
+                    : "text-amber-400"
                 }`}
               />
               <h3 className="text-sm font-semibold text-white">Population Stability Index (PSI) Drift Monitor</h3>
             </div>
             <span className="text-xs font-mono text-slate-400">
-              engine: {drift.engine} · samples: {drift.sampleCount} · max PSI: {drift.maxPsi}
+              status: {drift.overallStatus} · samples: {drift.sampleCount} · max PSI:{" "}
+              {drift.maxPsi === null ? "unavailable" : drift.maxPsi}
             </span>
           </div>
           <p className="text-xs text-slate-300">{drift.recommendation}</p>

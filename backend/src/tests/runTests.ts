@@ -196,6 +196,17 @@ describe("HTTP REST & SSE API Integration Tests", () => {
     const loginData = await demoLogin.json();
     assert.equal(loginData.user.role, "FRAUD_ANALYST");
     assert.ok(loginData.token);
+    const analystHeaders = { Authorization: `Bearer ${loginData.token}`, "Content-Type": "application/json" };
+
+    const officerLogin = await fetch(`${baseUrl}/api/auth/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: "officer@finguard.ai", password: "Demo@1234" }),
+    });
+    assert.equal(officerLogin.status, 200);
+    const officerData = await officerLogin.json();
+    assert.equal(officerData.user.role, "PRINCIPAL_OFFICER");
+    const officerHeaders = { Authorization: `Bearer ${officerData.token}`, "Content-Type": "application/json" };
 
     const me = await fetch(`${baseUrl}/api/auth/me`, {
       headers: { Authorization: `Bearer ${loginData.token}` },
@@ -242,6 +253,19 @@ describe("HTTP REST & SSE API Integration Tests", () => {
     assert.equal(goodOtpBody.verified, true);
     assert.ok(goodOtpBody.verificationToken);
 
+    // Register WITHOUT OTP verificationToken must fail 400
+    const noOtpReg = await fetch(`${baseUrl}/api/auth/register`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name: "Bypass User",
+        email: uniqueEmail,
+        password: "Password@1",
+      }),
+    });
+    assert.equal(noOtpReg.status, 400);
+
+    // Client-supplied role=PRINCIPAL_OFFICER MUST be ignored -> server assigns FRAUD_ANALYST
     const reg = await fetch(`${baseUrl}/api/auth/register`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -256,11 +280,17 @@ describe("HTTP REST & SSE API Integration Tests", () => {
     assert.equal(reg.status, 201);
     const regBody = await reg.json();
     assert.equal(regBody.user.emailVerified, true);
+    assert.equal(regBody.user.role, "FRAUD_ANALYST", "server must ignore client-supplied role");
 
     const dupReg = await fetch(`${baseUrl}/api/auth/register`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name: "Test Analyst", email: uniqueEmail, password: "Password@1" }),
+      body: JSON.stringify({
+        name: "Test Analyst",
+        email: uniqueEmail,
+        password: "Password@1",
+        verificationToken: goodOtpBody.verificationToken,
+      }),
     });
     assert.equal(dupReg.status, 409);
 
@@ -290,50 +320,81 @@ describe("HTTP REST & SSE API Integration Tests", () => {
     const notFound = await fetch(`${baseUrl}/api/cases/CASE-DOES-NOT-EXIST`);
     assert.equal(notFound.status, 404);
 
-    // 5. Analyst decision: approve freeze + STR on mule_ring
+    // 4b. Unauthenticated access to protected endpoints -> 401
     const muleId = createdIds["mule_ring"];
+    for (const [method, endpoint] of [
+      ["POST", `/api/cases/${muleId}/decision`],
+      ["POST", `/api/cases/${muleId}/dispute`],
+      ["GET", `/api/cases/${muleId}/str`],
+      ["GET", "/api/audit"],
+      ["GET", "/api/feedback/stats"],
+      ["GET", "/api/feedback/export"],
+    ] as const) {
+      const r = await fetch(`${baseUrl}${endpoint}`, {
+        method,
+        headers: method === "POST" ? { "Content-Type": "application/json" } : undefined,
+        body: method === "POST" ? JSON.stringify({}) : undefined,
+      });
+      assert.equal(r.status, 401, `expected 401 on unauthenticated ${method} ${endpoint}`);
+    }
+
+    // 4c. FRAUD_ANALYST attempting freeze approval or feedback export -> 403
+    const analystFreezeAttempt = await fetch(`${baseUrl}/api/cases/${muleId}/decision`, {
+      method: "POST",
+      headers: analystHeaders,
+      body: JSON.stringify({ decision: "APPROVE_FREEZE_STR", notes: "should be denied" }),
+    });
+    assert.equal(analystFreezeAttempt.status, 403);
+
+    const analystExportAttempt = await fetch(`${baseUrl}/api/feedback/export`, {
+      headers: analystHeaders,
+    });
+    assert.equal(analystExportAttempt.status, 403);
+
+    // 5. PRINCIPAL_OFFICER approves freeze + STR; forged approvedBy in body MUST be ignored
     const decideResp = await fetch(`${baseUrl}/api/cases/${muleId}/decision`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: officerHeaders,
       body: JSON.stringify({
         decision: "APPROVE_FREEZE_STR",
-        approvedBy: "Test Compliance Officer",
+        approvedBy: "FORGED_BOSS_NAME",
         notes: "Verified 2-hop mule hub",
       }),
     });
     assert.equal(decideResp.status, 200);
     const decided = await decideResp.json();
     assert.equal(decided.caseItem.status, "APPROVED_FREEZE_STR");
-    assert.equal(decided.caseItem.humanApproval.approvedBy, "Test Compliance Officer");
+    assert.equal(decided.caseItem.humanApproval.approvedBy, "Meera Krishnan (PRINCIPAL_OFFICER)");
 
-    // 6. Analyst decision: release false positive on structuring
+    // 6. FRAUD_ANALYST can release false positive; approvedBy comes from verified token
     const structId = createdIds["structuring"];
     const releaseResp = await fetch(`${baseUrl}/api/cases/${structId}/decision`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: analystHeaders,
       body: JSON.stringify({
         decision: "RELEASE_FALSE_POSITIVE",
-        approvedBy: "Test Analyst",
+        approvedBy: "FORGED_ANALYST",
         notes: "Legitimate invoice split",
       }),
     });
     assert.equal(releaseResp.status, 200);
     const released = await releaseResp.json();
     assert.equal(released.caseItem.status, "RELEASED_FALSE_POSITIVE");
+    assert.equal(released.caseItem.humanApproval.approvedBy, "Abinash Nayak (FRAUD_ANALYST)");
 
-    // 7. Customer dispute loop
+    // 7. Customer dispute loop (authenticated)
     const scamId = createdIds["social_engineering"];
     const disputeResp = await fetch(`${baseUrl}/api/cases/${scamId}/dispute`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: analystHeaders,
       body: JSON.stringify({ reason: "Unauthorized collect request scam" }),
     });
     assert.equal(disputeResp.status, 200);
     const disputed = await disputeResp.json();
     assert.equal(disputed.caseItem.status, "DISPUTED_BY_USER");
 
-    // 8. Export STR & verify audit trail captured decisions
-    const strResp = await fetch(`${baseUrl}/api/cases/${muleId}/str`).then((r) => r.json());
+    // 8. Export STR & verify audit trail captured decisions (authenticated)
+    const strResp = await fetch(`${baseUrl}/api/cases/${muleId}/str`, { headers: officerHeaders }).then((r) => r.json());
     assert.equal(strResp.humanGovernance.decision, "APPROVE_FREEZE_STR");
     assert.ok(strResp.auditTrail.length >= 2);
 
@@ -420,8 +481,10 @@ describe("HTTP REST & SSE API Integration Tests", () => {
     assert.equal(metrics.liveSession.totalScored, 8);
     assert.equal(metrics.liveSession.approvedFreezeCount, 1);
     assert.equal(metrics.liveSession.releasedFalsePositiveCount, 1);
+    assert.equal(metrics.drift.overallStatus, "unavailable", "drift must not fake healthy when ML is offline");
+    assert.equal(metrics.drift.maxPsi, null);
 
-    const audit = await fetch(`${baseUrl}/api/audit`).then((r) => r.json());
+    const audit = await fetch(`${baseUrl}/api/audit`, { headers: officerHeaders }).then((r) => r.json());
     assert.ok(audit.logs.length >= 11);
 
     // 13. Verify X-Request-Id header is attached on every response
@@ -429,14 +492,14 @@ describe("HTTP REST & SSE API Integration Tests", () => {
     assert.ok(healthResp.headers.get("x-request-id")?.startsWith("fg-"));
 
     // 14. Verify analyst decisions fed the JSONL retraining feedback loop
-    const fbStats = await fetch(`${baseUrl}/api/feedback/stats`).then((r) => r.json());
+    const fbStats = await fetch(`${baseUrl}/api/feedback/stats`, { headers: analystHeaders }).then((r) => r.json());
     assert.equal(fbStats.totalLabels, 2);
     assert.equal(fbStats.confirmedFraudLabels, 1);
     assert.equal(fbStats.releasedFalsePositiveLabels, 1);
-    const fbJsonl = await fetch(`${baseUrl}/api/feedback/export`).then((r) => r.text());
+    const fbJsonl = await fetch(`${baseUrl}/api/feedback/export`, { headers: officerHeaders }).then((r) => r.text());
     assert.equal(fbJsonl.trim().split("\n").length, 2);
 
-    // 15. Failure test: ML service down -> graceful fallback to local_parity_scorer
+    // 15. Failure test: ML service down -> honest heuristic_fallback (never mislabelled GBDT)
     const oldMlUrl = config.mlServiceUrl;
     config.mlServiceUrl = "http://127.0.0.1:59999";
     const downResp = await fetch(`${baseUrl}/api/check`, {
@@ -458,7 +521,8 @@ describe("HTTP REST & SSE API Integration Tests", () => {
     config.mlServiceUrl = oldMlUrl;
     assert.equal(downResp.status, 201);
     const downData = await downResp.json();
-    assert.equal(downData.caseItem.score.scoringSource, "local_parity_scorer");
+    assert.equal(downData.caseItem.score.scoringSource, "heuristic_fallback");
+    assert.equal(downData.caseItem.score.modelEngine, "heuristic_fallback");
 
     // 16. Malformed input validation tests across key endpoints
     const badLoginReq = await fetch(`${baseUrl}/api/auth/login`, {
@@ -484,10 +548,15 @@ describe("HTTP REST & SSE API Integration Tests", () => {
 
     const badDecision = await fetch(`${baseUrl}/api/cases/${muleId}/decision`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: officerHeaders,
       body: JSON.stringify({ decision: "DELETE_BANK" }),
     });
     assert.equal(badDecision.status, 400);
+
+    // Verify empty session does not fabricate avgFaithfulness
+    store.clear();
+    const emptyMetrics = await fetch(`${baseUrl}/api/metrics`).then((r) => r.json());
+    assert.equal(emptyMetrics.liveSession.avgFaithfulness, null);
 
     // 17. Rate limiter test on /api/auth/login (limit = 20/min; burst should hit 429)
     let saw429 = false;

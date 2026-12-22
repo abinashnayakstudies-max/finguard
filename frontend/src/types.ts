@@ -87,7 +87,7 @@ export interface MlScoreResult {
   escalateToAgent: boolean;
   modelEngine: string;
   modelVersion: string;
-  scoringSource: "ml_microservice" | "local_parity_scorer";
+  scoringSource: "ml_microservice" | "heuristic_fallback";
   latencyMs: number;
   scoreOnlyMs: number;
   explanation: {
@@ -429,8 +429,13 @@ export interface MetricsResponse {
     }>;
     costAnalysisHard: {
       assumptions: { costMissedFraudInr: number; costFalseHoldInr: number };
+      selectionSplit?: string;
+      evaluationSplit?: string;
       optimalThreshold: number;
+      valExpectedLossPer10kInr?: number;
       minExpectedLossPer10kInr: number;
+      testFpAtOptimal?: number;
+      testFnAtOptimal?: number;
       curve: Array<{
         threshold: number;
         expectedLossPer10kInr: number;
@@ -465,14 +470,14 @@ export interface MetricsResponse {
     approvedFreezeCount: number;
     releasedFalsePositiveCount: number;
     avgMlLatencyMs: number;
-    avgFaithfulness: number;
+    avgFaithfulness: number | null;
   };
   drift: {
     engine: string;
     sampleCount: number;
-    overallStatus: "healthy" | "warning" | "drifted";
-    maxPsi: number;
-    avgPsi?: number;
+    overallStatus: "healthy" | "warning" | "drifted" | "unavailable";
+    maxPsi: number | null;
+    avgPsi?: number | null;
     recommendation: string;
     features: Array<{
       feature: string;

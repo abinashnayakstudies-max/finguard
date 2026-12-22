@@ -230,11 +230,10 @@ export function App() {
 
   const handleDecide = async (
     decision: "APPROVE_FREEZE_STR" | "RELEASE_FALSE_POSITIVE",
-    approvedBy: string,
     notes: string
   ) => {
     if (!selected) return;
-    const updated = await submitDecision(selected.caseId, decision, approvedBy, notes);
+    const updated = await submitDecision(selected.caseId, decision, notes);
     setCases((prev) => prev.map((c) => (c.caseId === updated.caseId ? updated : c)));
   };
 
@@ -498,7 +497,8 @@ export function App() {
                         {detailTab === "agent" && (
                           <AgentTracePanel
                             caseItem={selected}
-                            currentUserName={`${user.name} (${user.role.replace("_", " ")})`}
+                            currentUserRole={user.role}
+                            currentUserLabel={`${user.name} (${user.role})`}
                             onDecide={handleDecide}
                             onExportStr={openStr}
                           />

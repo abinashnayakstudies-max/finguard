@@ -15,6 +15,7 @@ import { authService } from "../services/auth";
 import { otpService } from "../services/otp";
 import { feedbackService } from "../services/feedback";
 import { createRateLimiter } from "../middleware/hardening";
+import { AuthenticatedRequest, requireAuth, requireRole } from "../middleware/auth";
 import { InvestigationCase, ScenarioType, UpiEvent } from "../types";
 
 export const apiRouter = Router();
@@ -92,8 +93,7 @@ const RegisterSchema = z.object({
   name: z.string().min(2).max(80),
   email: z.string().email().max(120),
   password: z.string().min(6).max(120),
-  role: z.enum(["FRAUD_ANALYST", "PRINCIPAL_OFFICER"]).default("FRAUD_ANALYST"),
-  verificationToken: z.string().optional(),
+  verificationToken: z.string().min(10, "Email OTP verification is required."),
 });
 
 const LoginSchema = z.object({
@@ -133,21 +133,19 @@ apiRouter.post("/auth/otp/verify", authLimiter, (req: Request, res: Response) =>
 
 apiRouter.post("/auth/register", authLimiter, (req: Request, res: Response) => {
   const parsed = RegisterSchema.safeParse(req.body ?? {});
-  if (!parsed.success) return res.status(400).json({ error: "Please enter a valid name, email, and password (6+ chars)." });
-  let emailVerified = false;
-  if (parsed.data.verificationToken) {
-    if (!otpService.verifyEmailToken(parsed.data.verificationToken, parsed.data.email)) {
-      return res.status(400).json({ error: "Email verification expired or invalid. Please re-verify OTP." });
-    }
-    emailVerified = true;
+  if (!parsed.success) {
+    return res.status(400).json({ error: "Please provide a valid name, email, password (6+ chars), and verified OTP token." });
+  }
+  if (!otpService.verifyEmailToken(parsed.data.verificationToken, parsed.data.email)) {
+    return res.status(400).json({ error: "Email OTP verification expired or invalid. Please re-verify OTP." });
   }
   try {
+    // Role is assigned strictly server-side (always FRAUD_ANALYST for self-registration)
     const result = authService.register({
       name: parsed.data.name,
       email: parsed.data.email,
       password: parsed.data.password,
-      role: parsed.data.role,
-      emailVerified,
+      emailVerified: true,
     });
     return res.status(201).json(result);
   } catch (err) {
@@ -321,17 +319,26 @@ apiRouter.post("/simulate/toggle", (req: Request, res: Response) => {
 
 const DecisionSchema = z.object({
   decision: z.enum(["APPROVE_FREEZE_STR", "RELEASE_FALSE_POSITIVE"]),
-  approvedBy: z.string().min(2).max(80).default("Senior Fraud Analyst"),
   notes: z.string().max(400).default(""),
 });
 
-apiRouter.post("/cases/:caseId/decision", (req: Request, res: Response) => {
+apiRouter.post("/cases/:caseId/decision", requireAuth, (req: AuthenticatedRequest, res: Response) => {
+  const actor = req.user!;
   const item = store.getCase(String(req.params.caseId));
   if (!item) return res.status(404).json({ error: "Case not found" });
 
   const parsed = DecisionSchema.safeParse(req.body ?? {});
   if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
 
+  // Only Principal Officer may authorize a debit freeze + FIU-IND STR
+  if (parsed.data.decision === "APPROVE_FREEZE_STR" && actor.role !== "PRINCIPAL_OFFICER") {
+    return res.status(403).json({
+      error: "Only a PRINCIPAL_OFFICER may approve a debit freeze and STR filing. Analysts may release false positives.",
+    });
+  }
+
+  // Always derive approver identity from the verified server token (never request body)
+  const verifiedActorLabel = `${actor.name} (${actor.role})`;
   const now = new Date().toISOString();
   item.status =
     parsed.data.decision === "APPROVE_FREEZE_STR"
@@ -341,7 +348,7 @@ apiRouter.post("/cases/:caseId/decision", (req: Request, res: Response) => {
   item.humanApproval = {
     required: true,
     decision: parsed.data.decision,
-    approvedBy: parsed.data.approvedBy,
+    approvedBy: verifiedActorLabel,
     notes: parsed.data.notes,
     decidedAt: now,
   };
@@ -352,8 +359,8 @@ apiRouter.post("/cases/:caseId/decision", (req: Request, res: Response) => {
     durationMs: 1,
     summary:
       parsed.data.decision === "APPROVE_FREEZE_STR"
-        ? `Approved by ${parsed.data.approvedBy}: debit freeze authorized & queued for FIU-IND STR filing.`
-        : `Released by ${parsed.data.approvedBy}: marked as false positive and logged for model recalibration.`,
+        ? `Approved by ${verifiedActorLabel}: debit freeze authorized & queued for FIU-IND STR filing.`
+        : `Released by ${verifiedActorLabel}: marked as false positive and logged for model recalibration.`,
     timestamp: now,
   });
 
@@ -361,7 +368,7 @@ apiRouter.post("/cases/:caseId/decision", (req: Request, res: Response) => {
   const feedbackRec = feedbackService.recordDecision(
     item,
     parsed.data.decision,
-    parsed.data.approvedBy,
+    verifiedActorLabel,
     parsed.data.notes
   );
   store.addAudit({
@@ -369,9 +376,9 @@ apiRouter.post("/cases/:caseId/decision", (req: Request, res: Response) => {
     timestamp: now,
     caseId: item.caseId,
     txId: item.event.txId,
-    actor: "HUMAN_ANALYST",
+    actor: `USER:${actor.userId}`,
     action: parsed.data.decision,
-    details: `${parsed.data.approvedBy}: ${parsed.data.notes || "Reviewed SHAP, 2-hop graph, and policy citations."} [Feedback label=${feedbackRec.label} queued]`,
+    details: `${verifiedActorLabel}: ${parsed.data.notes || "Reviewed SHAP, 2-hop graph, and policy citations."} [Feedback label=${feedbackRec.label} queued]`,
     citedCirculars: item.citations.map((c) => c.circularId),
     piiMasked: true,
   });
@@ -380,11 +387,11 @@ apiRouter.post("/cases/:caseId/decision", (req: Request, res: Response) => {
   return res.json({ caseItem: item, feedbackQueued: feedbackService.getStats() });
 });
 
-apiRouter.get("/feedback/stats", (_req: Request, res: Response) => {
+apiRouter.get("/feedback/stats", requireAuth, (_req: AuthenticatedRequest, res: Response) => {
   res.json(feedbackService.getStats());
 });
 
-apiRouter.get("/feedback/export", (_req: Request, res: Response) => {
+apiRouter.get("/feedback/export", requireAuth, requireRole("PRINCIPAL_OFFICER"), (_req: AuthenticatedRequest, res: Response) => {
   res.setHeader("Content-Type", "application/x-ndjson");
   res.setHeader("Content-Disposition", "attachment; filename=finguard-feedback-labels.jsonl");
   res.send(feedbackService.exportJsonl());
@@ -394,7 +401,8 @@ const DisputeSchema = z.object({
   reason: z.string().min(3).max(300).default("I did not authorize this collect request"),
 });
 
-apiRouter.post("/cases/:caseId/dispute", (req: Request, res: Response) => {
+apiRouter.post("/cases/:caseId/dispute", requireAuth, (req: AuthenticatedRequest, res: Response) => {
+  const actor = req.user!;
   const item = store.getCase(String(req.params.caseId));
   if (!item) return res.status(404).json({ error: "Case not found" });
 
@@ -416,9 +424,9 @@ apiRouter.post("/cases/:caseId/dispute", (req: Request, res: Response) => {
     timestamp: now,
     caseId: item.caseId,
     txId: item.event.txId,
-    actor: "CUSTOMER",
+    actor: `USER:${actor.userId}`,
     action: "USER_DISPUTE_SUBMITTED",
-    details: `RBI zero-liability 3-day window triggered: "${parsed.data.reason}"`,
+    details: `${actor.name} (${actor.role}) logged dispute: "${parsed.data.reason}"`,
     citedCirculars: ["RBI/2020-21/74"],
     piiMasked: true,
   });
@@ -427,7 +435,7 @@ apiRouter.post("/cases/:caseId/dispute", (req: Request, res: Response) => {
   return res.json({ caseItem: item });
 });
 
-apiRouter.get("/cases/:caseId/str", (req: Request, res: Response) => {
+apiRouter.get("/cases/:caseId/str", requireAuth, (req: AuthenticatedRequest, res: Response) => {
   const item = store.getCase(String(req.params.caseId));
   if (!item) return res.status(404).json({ error: "Case not found" });
   item.strExportedAt = new Date().toISOString();
@@ -437,7 +445,7 @@ apiRouter.get("/cases/:caseId/str", (req: Request, res: Response) => {
   return res.json(payload);
 });
 
-apiRouter.get("/audit", (_req: Request, res: Response) => {
+apiRouter.get("/audit", requireAuth, (_req: AuthenticatedRequest, res: Response) => {
   res.json({ logs: store.listAudit(150) });
 });
 
@@ -502,16 +510,19 @@ apiRouter.get("/metrics", async (_req: Request, res: Response) => {
   const approvedFreeze = cases.filter((c) => c.status === "APPROVED_FREEZE_STR").length;
   const releasedFp = cases.filter((c) => c.status === "RELEASED_FALSE_POSITIVE").length;
 
-  // Drift check via ML microservice if online, otherwise quick local PSI estimate
+  // Drift check via ML microservice; never fabricate healthy/PSI values when unavailable
+  const driftEvents = store.getDriftEvents().slice(0, 60);
   let drift: Record<string, unknown> = {
     engine: "psi_ks_monitor",
     sampleCount: store.getDriftEvents().length,
-    overallStatus: "healthy",
-    maxPsi: 0.042,
-    recommendation: "Feature distributions remain within RBI validation tolerance.",
+    overallStatus: "unavailable",
+    maxPsi: null,
+    recommendation:
+      driftEvents.length < 5
+        ? "Drift monitor unavailable (requires at least 5 recent scored events)."
+        : "Drift monitor unavailable (ML microservice unreachable).",
     features: [],
   };
-  const driftEvents = store.getDriftEvents().slice(0, 60);
   if (driftEvents.length >= 5) {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 900);
@@ -526,7 +537,7 @@ apiRouter.get("/metrics", async (_req: Request, res: Response) => {
         drift = (await resp.json()) as Record<string, unknown>;
       }
     } catch {
-      // Keep local summary
+      // Keep honest "unavailable" status
     } finally {
       clearTimeout(timeout);
     }
@@ -556,7 +567,7 @@ apiRouter.get("/metrics", async (_req: Request, res: Response) => {
               cases.filter((c) => c.score.tier === "HOLD").length
             ).toFixed(3)
           )
-        : 0.94,
+        : null,
     },
     drift,
   });

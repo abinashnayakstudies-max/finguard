@@ -81,8 +81,13 @@
       "costMissedFraudInr": 15000.0,
       "costFalseHoldInr": 400.0
     },
-    "optimalThreshold": 0.45,
-    "minExpectedLossPer10kInr": 1619286.0,
+    "selectionSplit": "validation (hard seed=42)",
+    "evaluationSplit": "untouched test (hard seed=42)",
+    "optimalThreshold": 0.25,
+    "valExpectedLossPer10kInr": 1999286.0,
+    "minExpectedLossPer10kInr": 1641429.0,
+    "testFpAtOptimal": 174,
+    "testFnAtOptimal": 26,
     "curve": [
       {
         "threshold": 0.05,
