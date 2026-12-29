@@ -222,6 +222,8 @@ export function LoginView({ onAuthenticated }: Props) {
               <div className="flex gap-2">
                 <input
                   type="email"
+                  name="email"
+                  autoComplete="email"
                   required
                   disabled={mode === "register" && Boolean(verificationToken)}
                   value={email}
@@ -275,6 +277,8 @@ export function LoginView({ onAuthenticated }: Props) {
                 <div className="flex gap-2">
                   <input
                     type="text"
+                    name="otp"
+                    autoComplete="one-time-code"
                     inputMode="numeric"
                     maxLength={6}
                     value={otpCode}
@@ -302,6 +306,8 @@ export function LoginView({ onAuthenticated }: Props) {
                     <span className="text-xs font-medium text-slate-200">Full Name</span>
                     <input
                       type="text"
+                      name="name"
+                      autoComplete="name"
                       required
                       value={name}
                       onChange={(e) => setName(e.target.value)}
@@ -316,6 +322,8 @@ export function LoginView({ onAuthenticated }: Props) {
                   <div className="relative">
                     <input
                       type={showPw ? "text" : "password"}
+                      name="password"
+                      autoComplete={mode === "login" ? "current-password" : "new-password"}
                       required
                       minLength={mode === "register" ? 6 : 1}
                       value={password}
@@ -327,7 +335,7 @@ export function LoginView({ onAuthenticated }: Props) {
                       type="button"
                       aria-label={showPw ? "Hide password" : "Show password"}
                       onClick={() => setShowPw((s) => !s)}
-                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-800 cursor-pointer"
+                      className="absolute right-1 top-1/2 -translate-y-1/2 p-2 text-slate-500 hover:text-slate-800 cursor-pointer"
                     >
                       {showPw ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                     </button>

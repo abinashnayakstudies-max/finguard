@@ -151,7 +151,7 @@ export async function submitDecision(
   decision: "APPROVE_FREEZE_STR" | "RELEASE_FALSE_POSITIVE",
   notes: string
 ): Promise<InvestigationCase> {
-  const res = await fetch(url(`/api/cases/${caseId}/decision`), {
+  const res = await fetch(url(`/api/cases/${encodeURIComponent(caseId)}/decision`), {
     method: "POST",
     headers: authHeaders({ "Content-Type": "application/json" }),
     body: JSON.stringify({ decision, notes }),
@@ -162,7 +162,7 @@ export async function submitDecision(
 }
 
 export async function submitDispute(caseId: string, reason: string): Promise<InvestigationCase> {
-  const res = await fetch(url(`/api/cases/${caseId}/dispute`), {
+  const res = await fetch(url(`/api/cases/${encodeURIComponent(caseId)}/dispute`), {
     method: "POST",
     headers: authHeaders({ "Content-Type": "application/json" }),
     body: JSON.stringify({ reason }),
@@ -173,7 +173,7 @@ export async function submitDispute(caseId: string, reason: string): Promise<Inv
 }
 
 export async function fetchStrExport(caseId: string) {
-  const res = await fetch(url(`/api/cases/${caseId}/str`), {
+  const res = await fetch(url(`/api/cases/${encodeURIComponent(caseId)}/str`), {
     headers: authHeaders(),
   });
   if (!res.ok) throw new Error("Failed to export STR");

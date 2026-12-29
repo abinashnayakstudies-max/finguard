@@ -177,10 +177,13 @@ class AuthService {
       const b = Buffer.from(expected);
       if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
       const decoded = JSON.parse(Buffer.from(payload, "base64url").toString("utf-8")) as {
+        purpose?: string;
         sub: string;
         exp: number;
       };
-      if (typeof decoded.exp !== "number" || Date.now() > decoded.exp) return null;
+      // Reject single-purpose tokens (e.g. sse_stream tickets) from acting as Bearer sessions
+      if (decoded.purpose && decoded.purpose !== "access") return null;
+      if (typeof decoded.sub !== "string" || typeof decoded.exp !== "number" || Date.now() > decoded.exp) return null;
       const user = this.users.find((u) => u.userId === decoded.sub);
       return user ? toPublic(user) : null;
     } catch {

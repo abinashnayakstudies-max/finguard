@@ -68,6 +68,7 @@ export function Sidebar({
 
         <button
           onClick={onCloseMobile}
+          aria-label="Close navigation"
           className="lg:hidden p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer"
         >
           <X className="w-4 h-4" />
@@ -81,6 +82,7 @@ export function Sidebar({
           return (
             <button
               key={id}
+              aria-current={isActive ? "page" : undefined}
               onClick={() => {
                 onNavigate(id);
                 onCloseMobile();

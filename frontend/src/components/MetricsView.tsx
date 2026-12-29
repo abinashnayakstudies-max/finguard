@@ -6,12 +6,16 @@ import { MetricsResponse } from "../types";
 export function MetricsView() {
   const [data, setData] = useState<MetricsResponse | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [exportError, setExportError] = useState<string | null>(null);
 
   const load = async () => {
     setLoading(true);
+    setLoadError(null);
     try {
       setData(await fetchMetrics());
+    } catch (err) {
+      setLoadError(err instanceof Error ? err.message : "Failed to load model performance metrics.");
     } finally {
       setLoading(false);
     }
@@ -117,6 +121,16 @@ export function MetricsView() {
           Refresh
         </button>
       </div>
+
+      {/* Load error banner */}
+      {loadError && (
+        <div role="alert" className="rounded-xl bg-red-500/10 border border-red-500/35 px-4 py-3 text-xs text-red-200 flex items-center justify-between gap-3">
+          <span>{loadError}</span>
+          <button onClick={load} className="underline font-semibold cursor-pointer">
+            Retry
+          </button>
+        </div>
+      )}
 
       {/* Honest Data Disclaimer */}
       <div className="rounded-xl bg-amber-500/10 border border-amber-500/30 px-4 py-3 flex items-start gap-2.5 text-xs text-amber-100">
@@ -743,15 +757,13 @@ export function MetricsView() {
         <div className="bg-[#0c1728]/90 border border-[#1b2c46] rounded-2xl p-5 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <CheckCircle2
-                className={`w-4 h-4 ${
-                  drift.overallStatus === "healthy"
-                    ? "text-emerald-400"
-                    : drift.overallStatus === "unavailable"
-                    ? "text-slate-400"
-                    : "text-amber-400"
-                }`}
-              />
+              {drift.overallStatus === "healthy" ? (
+                <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+              ) : drift.overallStatus === "unavailable" ? (
+                <Info className="w-4 h-4 text-slate-400" />
+              ) : (
+                <AlertTriangle className="w-4 h-4 text-amber-400" />
+              )}
               <h3 className="text-sm font-semibold text-white">Population Stability Index (PSI) Drift Monitor</h3>
             </div>
             <span className="text-xs font-mono text-slate-400">

@@ -138,10 +138,17 @@ export function DashboardHome({
                   return (
                     <tr
                       key={c.caseId}
+                      tabIndex={0}
                       onClick={() => onSelectCase(c.caseId)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" || e.key === " ") {
+                          e.preventDefault();
+                          onSelectCase(c.caseId);
+                        }
+                      }}
                       className="hover:bg-slate-900/70 transition cursor-pointer"
                     >
-                      <td className="py-3.5 pl-5 pr-3 font-mono text-sm font-semibold text-white whitespace-nowrap">
+                      <td className="py-3.5 pl-5 pr-3 font-mono tabular-nums text-sm font-semibold text-white whitespace-nowrap">
                         ₹{c.event.amount.toLocaleString("en-IN")}
                       </td>
                       <td className="py-3.5 pr-3">

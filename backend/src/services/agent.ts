@@ -247,6 +247,10 @@ export async function runCascadedInvestigation(
       ? (await queryPolicyRag("30-second bilingual warning nudge new payee collect request", 2)).results
       : [];
 
+  const nudgeText =
+    score.tier === "NUDGE"
+      ? "Medium-risk payment triggers 30-second bilingual warning nudge for new payee or collect request."
+      : "";
   return {
     caseId,
     createdAt: now,
@@ -256,7 +260,7 @@ export async function runCascadedInvestigation(
     status: score.tier === "NUDGE" ? "NUDGED" : "AUTO_ALLOWED",
     muleGraph: quickGraph,
     citations: quickCites,
-    faithfulnessScore: quickCites.length ? 0.92 : 1,
+    faithfulnessScore: quickCites.length ? verifyFaithfulness(nudgeText, quickCites) : 0,
     agentTrace: [
       makeStep(
         1,

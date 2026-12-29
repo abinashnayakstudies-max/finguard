@@ -122,7 +122,12 @@ def health() -> Dict:
 @app.post("/score", dependencies=[Depends(verify_internal_token)])
 def score_transaction(req: ScoreRequest) -> Dict:
     _ensure_loaded()
-    for val in (req.amount, req.senderAvgAmount30d, req.oldBalanceOrig, req.payeePassThroughRatio, req.payeeRiskPrior):
+    for val in (
+        req.amount, req.senderAvgAmount30d, req.oldBalanceOrig,
+        req.txVelocity10m, req.txVelocity1h, req.payeeFanIn1h,
+        req.payeePassThroughRatio, req.deviceAccountCount,
+        req.simSwapHoursAgo, req.payeeRiskPrior, req.geoVelocityKmh,
+    ):
         if not math.isfinite(val):
             raise HTTPException(status_code=422, detail="Numeric feature values must be finite.")
     t0 = time.perf_counter()
@@ -185,16 +190,16 @@ def _read_artifact_json(filename: str) -> Dict:
     return {"status": "missing", "message": f"{filename} not found in artifacts."}
 
 
-@app.get("/metrics")
+@app.get("/metrics", dependencies=[Depends(verify_internal_token)])
 def get_metrics() -> Dict:
     return _read_artifact_json("metrics.json")
 
 
-@app.get("/metrics/hard-eval")
+@app.get("/metrics/hard-eval", dependencies=[Depends(verify_internal_token)])
 def get_hard_eval() -> Dict:
     return _read_artifact_json("hard_eval.json")
 
 
-@app.get("/metrics/load-test")
+@app.get("/metrics/load-test", dependencies=[Depends(verify_internal_token)])
 def get_load_test() -> Dict:
     return _read_artifact_json("load_test.json")

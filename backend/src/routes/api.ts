@@ -527,11 +527,24 @@ apiRouter.post("/cases/:caseId/dispute", requireAuth, (req: AuthenticatedRequest
   return res.json({ caseItem: sanitizeCaseForClient(item) });
 });
 
-apiRouter.get("/cases/:caseId/str", requireAuth, (req: AuthenticatedRequest, res: Response) => {
+apiRouter.get("/cases/:caseId/str", requireAuth, requireRole("PRINCIPAL_OFFICER"), (req: AuthenticatedRequest, res: Response) => {
+  const actor = req.user!;
   const item = store.getCase(String(req.params.caseId));
   if (!item) return res.status(404).json({ error: "Case not found" });
-  item.strExportedAt = new Date().toISOString();
+  const now = new Date().toISOString();
+  item.strExportedAt = now;
   store.saveCase(item);
+  store.addAudit({
+    auditId: `AUD-${Date.now().toString().slice(-6)}-${Math.floor(Math.random() * 900 + 100)}`,
+    timestamp: now,
+    caseId: item.caseId,
+    txId: item.event.txId,
+    actor: `USER:${actor.userId}`,
+    action: "STR_EXPORTED",
+    details: `${actor.name} (${actor.role}) exported FIU-IND STR compliance dossier.`,
+    citedCirculars: ["FIU-IND/PMLA/STR-UPI-2024"],
+    piiMasked: true,
+  });
   const audit = store.listAudit(300).filter((a) => a.caseId === item.caseId);
   const payload = buildFiuIndStrPayload(item, audit);
   return res.json(payload);

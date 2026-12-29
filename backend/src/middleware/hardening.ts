@@ -21,7 +21,8 @@ export function requestLogger(req: Request, res: Response, next: NextFunction): 
       level: res.statusCode >= 500 ? "error" : res.statusCode >= 400 ? "warn" : "info",
       reqId,
       method: req.method,
-      path: req.originalUrl,
+      // Omit query string so short-lived SSE stream tickets are never written to logs
+      path: req.path,
       status: res.statusCode,
       durationMs: Number((performance.now() - start).toFixed(2)),
     };
@@ -42,7 +43,7 @@ export function createRateLimiter(opts: { windowMs: number; max: number; name?: 
   const buckets = new Map<string, Bucket>();
 
   return (req: Request, res: Response, next: NextFunction): void => {
-    if (process.env.DISABLE_RATE_LIMIT === "true") {
+    if (process.env.NODE_ENV !== "production" && process.env.DISABLE_RATE_LIMIT === "true") {
       next();
       return;
     }

@@ -149,6 +149,7 @@ export function PolicyChat() {
                 type="button"
                 onClick={clearChat}
                 title="Clear chat history"
+                aria-label="Clear chat history"
                 className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer"
               >
                 <Trash2 className="w-3.5 h-3.5" />
@@ -218,6 +219,7 @@ export function PolicyChat() {
           <input
             value={input}
             onChange={(e) => setInput(e.target.value)}
+            aria-label="Ask a compliance policy question"
             placeholder="Ask about RBI freeze rules, mule signals, STR window, or PII masking..."
             className="flex-1 px-4 py-2.5 rounded-xl bg-[#0c1728] border border-[#1f3452] text-xs text-white focus:outline-none focus:border-teal-400"
           />

@@ -14,6 +14,8 @@ export class CacheService {
   private map = new Map<string, CacheEntry<unknown>>();
   public mode: "redis" | "in_memory_ttl" = "in_memory_ttl";
 
+  private maxEntries = 5_000;
+
   constructor() {
     if (config.redisUrl) {
       this.mode = "in_memory_ttl";
@@ -21,7 +23,17 @@ export class CacheService {
   }
 
   set<T>(key: string, value: T, ttlMs = 300_000): void {
-    this.map.set(key, { value, expiresAt: Date.now() + ttlMs });
+    const now = Date.now();
+    if (this.map.size >= this.maxEntries) {
+      for (const [k, v] of this.map) {
+        if (now > v.expiresAt) this.map.delete(k);
+      }
+      if (this.map.size >= this.maxEntries) {
+        const oldest = this.map.keys().next().value;
+        if (oldest) this.map.delete(oldest);
+      }
+    }
+    this.map.set(key, { value, expiresAt: now + ttlMs });
   }
 
   get<T>(key: string): T | null {

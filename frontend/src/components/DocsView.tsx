@@ -228,7 +228,7 @@ export function DocsView({ onNavigate, onOpenCheckPayment, onOpenAudit }: Props)
 
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-5">
           {[
-            { k: "Model Scoring p95", v: "7.5 ms", s: "~63 ms p95 w/ SHAP" },
+            { k: "Model Scoring p95", v: "8.82 ms", s: "50.78 ms p95 w/ SHAP" },
             { k: "Agent Escalation", v: "~4.8%", s: "HOLD tier only" },
             { k: "Synthetic PR-AUC", v: "0.992", s: "PaySim-core only: 0.465" },
             { k: "RAG (Held-Out Test)", v: "40 Qs", s: "20 dev / 20 test split" },

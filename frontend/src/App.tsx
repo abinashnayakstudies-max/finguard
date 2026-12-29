@@ -332,6 +332,7 @@ export function App() {
               <input
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
+                aria-label="Search transactions"
                 placeholder="Search transaction, receiver or ID..."
                 className="w-full pl-9 pr-3 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-slate-600"
               />
@@ -357,7 +358,7 @@ export function App() {
             </button>
 
             <button
-              aria-label="Pending Alerts"
+              aria-label={`Pending alerts (${awaitingCount})`}
               onClick={() => {
                 setTierFilter("HOLD");
                 navigate("investigations");
@@ -376,6 +377,8 @@ export function App() {
             <div className="relative">
               <button
                 aria-label="Account menu"
+                aria-expanded={avatarOpen}
+                aria-haspopup="menu"
                 onClick={() => setAvatarOpen((o) => !o)}
                 className="w-8 h-8 rounded-full bg-slate-800 border border-slate-700 text-slate-100 text-xs font-semibold flex items-center justify-center cursor-pointer"
               >

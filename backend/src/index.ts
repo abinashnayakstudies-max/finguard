@@ -22,11 +22,19 @@ if (
 }
 
 const app = express();
+app.disable("x-powered-by");
 if (config.nodeEnv === "production") {
   // Trust Render / reverse-proxy X-Forwarded-For so rate limiting keys per client IP
   app.set("trust proxy", 1);
 }
 
+app.use((_req, res, next) => {
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("X-Frame-Options", "DENY");
+  res.setHeader("Referrer-Policy", "no-referrer");
+  res.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
+  next();
+});
 app.use(requestLogger);
 
 const allowedOrigins = new Set(
@@ -97,8 +105,16 @@ async function seedIfEmpty() {
   await processAndBroadcastScenario("mule_ring");
 }
 
-app.listen(config.port, async () => {
+const server = app.listen(config.port, async () => {
   console.log(`FinGuard backend listening on http://localhost:${config.port}`);
   await seedIfEmpty();
   console.log(`Seeded ${store.listCases(20).length} initial UPI cases.`);
 });
+
+const shutdown = (signal: string) => {
+  console.log(`Received ${signal}, shutting down gracefully...`);
+  server.close(() => process.exit(0));
+  setTimeout(() => process.exit(1), 5000).unref();
+};
+process.on("SIGTERM", () => shutdown("SIGTERM"));
+process.on("SIGINT", () => shutdown("SIGINT"));

@@ -151,9 +151,9 @@ export function MuleGraphView({ graph }: Props) {
                 {e.amount > 0 && (
                   <g transform={`translate(${lx}, ${ly})`}>
                     <rect
-                      x={-26}
+                      x={-34}
                       y={-8}
-                      width={52}
+                      width={68}
                       height={15}
                       rx={4}
                       fill="#07101d"
@@ -186,7 +186,16 @@ export function MuleGraphView({ graph }: Props) {
               <g
                 key={n.id}
                 transform={`translate(${p.x}, ${p.y})`}
+                role="button"
+                tabIndex={0}
+                aria-label={`${n.role.replace("_", " ")} node ${n.maskedLabel}`}
                 onClick={() => setActiveNode(n)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    setActiveNode(n);
+                  }
+                }}
                 className="cursor-pointer"
               >
                 {n.flagged && (

@@ -60,6 +60,11 @@ describe("PII Redaction Gateway (DPDP Act 2023)", () => {
     assert.ok(res.maskedText.includes("[PAN_01]"));
     assert.ok(res.maskedText.includes("[NAME_01]"));
     assert.equal(res.tokenCount, 7);
+
+    // Lowercase PAN and spaced Indian phone number must also be masked
+    const edge = redactPii("pan: abcde1234f, mob: +91 98765 43210", []);
+    assert.ok(!edge.maskedText.includes("abcde1234f"), "lowercase PAN leaked");
+    assert.ok(!edge.maskedText.includes("98765 43210"), "spaced phone leaked");
   });
 
   it("handles text with no PII cleanly", () => {
@@ -423,10 +428,12 @@ describe("HTTP REST & SSE API Integration Tests", () => {
     const disputed = await disputeResp.json();
     assert.equal(disputed.caseItem.status, "DISPUTED_BY_USER");
 
-    // 8. Export STR & verify audit trail captured decisions (authenticated)
+    // 8. STR export requires PRINCIPAL_OFFICER (403 for analyst) and records STR_EXPORTED audit entry
+    const analystStr = await fetch(`${baseUrl}/api/cases/${muleId}/str`, { headers: analystHeaders });
+    assert.equal(analystStr.status, 403);
     const strResp = await fetch(`${baseUrl}/api/cases/${muleId}/str`, { headers: officerHeaders }).then((r) => r.json());
     assert.equal(strResp.humanGovernance.decision, "APPROVE_FREEZE_STR");
-    assert.ok(strResp.auditTrail.length >= 2);
+    assert.ok(strResp.auditTrail.some((a: { action: string }) => a.action === "STR_EXPORTED"));
 
     // 9. Simulator toggle on/off (authenticated)
     const togOn = await fetch(`${baseUrl}/api/simulate/toggle`, {
@@ -449,6 +456,11 @@ describe("HTTP REST & SSE API Integration Tests", () => {
       headers: analystHeaders,
     }).then((r) => r.json());
     assert.ok(ticketResp.ticket);
+    // Stream ticket MUST be rejected as a regular Bearer session token
+    const ticketAsBearer = await fetch(`${baseUrl}/api/cases`, {
+      headers: { Authorization: `Bearer ${ticketResp.ticket}` },
+    });
+    assert.equal(ticketAsBearer.status, 401);
     const sseAbort = new AbortController();
     const sseResp = await fetch(`${baseUrl}/api/stream?ticket=${encodeURIComponent(ticketResp.ticket)}`, {
       signal: sseAbort.signal,

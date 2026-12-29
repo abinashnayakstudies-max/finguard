@@ -12,9 +12,11 @@ export function NudgePreview({ caseItem, onDispute }: Props) {
   const [countdown, setCountdown] = useState(bilingualNudge.cooldownSeconds);
   const [lang, setLang] = useState<"en" | "hi">("en");
   const [disputing, setDisputing] = useState(false);
+  const [proceeded, setProceeded] = useState(false);
 
   useEffect(() => {
     setCountdown(bilingualNudge.cooldownSeconds);
+    setProceeded(false);
     const id = setInterval(() => {
       setCountdown((c) => (c > 0 ? c - 1 : 0));
     }, 1000);
@@ -49,7 +51,7 @@ export function NudgePreview({ caseItem, onDispute }: Props) {
           </button>
         </div>
 
-        <div className="rounded-2xl bg-[#1a1315] border border-amber-500/40 p-4 space-y-3">
+        <div className="rounded-2xl bg-[#1a1315] border border-amber-500/40 p-4 space-y-3" lang={lang}>
           <div className="flex items-start gap-2.5">
             <AlertTriangle className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" />
             <h4 className="text-sm font-bold text-white leading-snug">
@@ -91,13 +93,19 @@ export function NudgePreview({ caseItem, onDispute }: Props) {
             </button>
 
             <button
-              disabled={countdown > 0 || caseItem.status === "DISPUTED_BY_USER"}
-              className="w-full py-2 rounded-xl bg-slate-800 border border-slate-600 text-slate-300 text-xs font-medium disabled:opacity-40 cursor-not-allowed"
+              type="button"
+              onClick={() => setProceeded(true)}
+              disabled={countdown > 0 || caseItem.status === "DISPUTED_BY_USER" || proceeded}
+              className="w-full py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 text-xs font-medium cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
             >
               {caseItem.status === "DISPUTED_BY_USER"
                 ? lang === "en"
                   ? "Payment Cancelled"
                   : "भुगतान रद्द कर दिया गया"
+                : proceeded
+                ? lang === "en"
+                  ? "Preview: User Acknowledged Warning"
+                  : "पूर्वावलोकन: उपयोगकर्ता ने चेतावनी स्वीकार की"
                 : countdown > 0
                 ? lang === "en"
                   ? `Wait ${countdown}s before proceeding`

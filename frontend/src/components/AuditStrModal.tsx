@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import { Download, X, ShieldCheck } from "lucide-react";
 import { AuditEntry } from "../types";
 
@@ -10,6 +11,14 @@ interface Props {
 }
 
 export function AuditStrModal({ title, mode, strPayload, auditLogs = [], onClose }: Props) {
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [onClose]);
+
   const downloadJson = () => {
     const content = JSON.stringify(mode === "str" ? strPayload : auditLogs, null, 2);
     const blob = new Blob([content], { type: "application/json" });
@@ -26,8 +35,12 @@ export function AuditStrModal({ title, mode, strPayload, auditLogs = [], onClose
       role="dialog"
       aria-modal="true"
       aria-labelledby="audit-str-modal-title"
+      onClick={onClose}
     >
-      <div className="w-full max-w-4xl max-h-[85vh] bg-[#0b1526] border border-[#233a5b] rounded-2xl flex flex-col overflow-hidden shadow-2xl">
+      <div
+        className="w-full max-w-4xl max-h-[85vh] bg-[#0b1526] border border-[#233a5b] rounded-2xl flex flex-col overflow-hidden shadow-2xl"
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="px-5 py-4 border-b border-[#1b2c46] flex items-center justify-between gap-3">
           <div className="flex items-center gap-2">
             <ShieldCheck className="w-5 h-5 text-teal-300" />
@@ -45,6 +58,7 @@ export function AuditStrModal({ title, mode, strPayload, auditLogs = [], onClose
             </button>
             <button
               onClick={onClose}
+              aria-label="Close modal"
               className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer"
             >
               <X className="w-4 h-4" />

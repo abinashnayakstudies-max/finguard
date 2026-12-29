@@ -21,6 +21,7 @@ build/
 
 # Local runtime state
 backend/data/runtime-*.json
+backend/data/*.tmp
 backend/data/users.json
 backend/data/feedback_labels.jsonl
 ml-service/data/*.csv
