@@ -81,7 +81,7 @@ const FEATURES = [
     description:
       "Shows the 5-step LangGraph.js execution trace (pii_redaction_gateway → mule_graph_2hop_tool → hybrid_policy_rag → grounded_case_report → human_approval_gate) plus a side-by-side raw-vs-redacted DPDP Act PII diff.",
     howToUse:
-      "On any HOLD or disputed case, enter an officer name and note, then click Approve Debit Freeze + Queue STR or Release as False Positive. AI can never permanently freeze an account alone.",
+      "On any HOLD or disputed case, add an optional audit note, then click Approve Debit Freeze + Queue STR (PRINCIPAL_OFFICER only) or Release as False Positive. Approver identity comes strictly from your verified token.",
     action: { label: "View in Workbench", type: "tab" as const, target: "investigations" as AppRoute },
   },
   {
@@ -210,7 +210,7 @@ export function DocsView({ onNavigate, onOpenCheckPayment, onOpenAudit }: Props)
             Documentation &amp; Feature Guide
           </span>
           <span className="px-2.5 py-1 rounded-full text-[11px] font-mono text-slate-300 bg-slate-900/70 border border-slate-700">
-            No login required · Demo Mode
+            Auth + RBAC · Public Demo Accounts
           </span>
         </div>
 
@@ -220,8 +220,8 @@ export function DocsView({ onNavigate, onOpenCheckPayment, onOpenAudit }: Props)
         <p className="text-sm text-slate-300 mt-2 max-w-3xl leading-relaxed">
           FinGuard is an explainable, human-in-the-loop UPI fraud detection, mule-ring investigation,
           and FIU-IND compliance platform. It scores <strong className="text-white">100% of events</strong>{" "}
-          with pure model scoring at <strong className="text-teal-300">~7.5 ms p95</strong>{" "}
-          (end-to-end with SHAP + counterfactuals <strong className="text-white">~63 ms p95</strong>),
+          with pure model scoring at <strong className="text-teal-300">8.82 ms p95</strong>{" "}
+          (end-to-end with SHAP + counterfactuals <strong className="text-white">50.78 ms p95</strong> in latest run),
           and escalates only the top <strong className="text-white">~4.8% HOLD alerts</strong> to a
           PII-masked LangGraph.js investigation agent.
         </p>

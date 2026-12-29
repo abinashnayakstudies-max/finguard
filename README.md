@@ -36,7 +36,7 @@
 </p>
 
 ### How a Single Payment Flows Through FinGuard
-1. **Pre-Settlement ML Check (`model scoring p95: 7.5–21.8 ms`):** Extracts 16 point-in-time signals and scores fraud probability with **SHAP attributions**. *(In-process scoring + SHAP + counterfactuals is `p95: 63–98 ms`, excluding HTTP hop.)*
+1. **Pre-Settlement ML Check (`model scoring p95: 8.82 ms` in latest `metrics.json`):** Extracts 16 point-in-time signals and scores fraud probability with **SHAP attributions**. *(In-process scoring + SHAP + counterfactuals is `p95: 50.78 ms`, excluding HTTP hop — varies with CPU load.)*
 2. **3-Tier Router** *(validation-tuned thresholds on clean split: `t_nudge = 0.55`, `t_hold = 0.70`)*:
    - **`< 0.55` → `ALLOW`:** Settles immediately with zero friction and zero LLM cost.
    - **`0.55 – 0.70` → `30s NUDGE`:** Hindi/English warning prompt with cooling-off timer and zero-liability dispute loop.
@@ -49,7 +49,7 @@ Two **public seeded demo accounts** are provided for reviewer convenience (both 
 - `analyst@finguard.ai` (`FRAUD_ANALYST` — investigate, dispute, release false positives)
 - `officer@finguard.ai` (`PRINCIPAL_OFFICER` — also approve debit freezes & export feedback JSONL)
 
-Custom accounts require **2-step Gmail / email OTP verification** (`Demo OTP preview` by default; set `SMTP_USER` + `SMTP_PASS` on Render for real inbox delivery) and are **always assigned `FRAUD_ANALYST` server-side**. Case decisions, disputes, STR exports, audit logs, and feedback endpoints require a verified Bearer token (`401`/`403`), and `approvedBy` is derived strictly from the signed token (never request body).
+Custom accounts require **2-step Gmail / email OTP verification** (`ALLOW_DEMO_OTP=true` enables Demo OTP preview for this public demo; production fails closed with `503` unless `SMTP_USER`+`SMTP_PASS` or `RESEND_API_KEY` are set) and are **always assigned `FRAUD_ANALYST` server-side**. Cases, SSE stream (via 60s single-purpose ticket), simulator controls, policy chat, decisions, disputes, STR exports, audit logs, and feedback endpoints all require a verified Bearer token (`401`/`403`/`409`). Reverse `tokenMap` and raw Aadhaar/PAN/phone/account are stripped/masked from client responses, and `approvedBy` is derived strictly from the signed token.
 
 ---
 
@@ -59,15 +59,15 @@ Full one-page model documentation lives in **[`MODEL_CARD.md`](./MODEL_CARD.md)*
 
 ### 1. Clean Synthetic Split vs. Hard / Noisy 5-Seed Stress Test
 
-Evaluated on a **strict chronological split** by monotonic `timestamp_step` (`14,000` events: `8,400` train / `2,800` val / `2,800` untouched test). The **Hard/Noisy variant** adds SME/family-device overlap, telemetry jitter, **`1.2%` label noise**, and 2 shifted fraud generators (`crypto_p2p_mule`, `dormant_burst`) averaged over 5 seeds (`11, 22, 33, 42, 77`):
+Evaluated on a **shuffled 60/20/20 split** (`14,000` synthetic events: `8,400` train / `2,800` val / `2,800` untouched test; *note: `generate_data.py` shuffles before assigning `timestamp_step`, so the synthetic split is i.i.d. shuffled while the real Kaggle PaySim split below is true chronological `step`*). The **Hard/Noisy variant** adds SME/family-device overlap, telemetry jitter, **`1.2%` symmetric label noise**, and 2 shifted fraud generators (`crypto_p2p_mule`, `dormant_burst`) averaged over 5 seeds (`11, 22, 33, 42, 77`):
 
 | Model | Clean Test PR-AUC *(95% CI)* | Hard/Noisy 5-Seed PR-AUC *(mean ± std)* | Drop | Model Scoring p95 |
 | :--- | :---: | :---: | :---: | :---: |
 | **Static Rule Baseline** *(`evaluate.py`)* | `0.2339` | — | — | `0.05 ms` |
 | **Tuned Weighted Rule** *(`hard_eval_and_plots.py`)* | `0.8897` | `0.4188 ± 0.0362` | `-0.4709` | — |
-| **Logistic Regression** *(scaled, balanced)* | `0.9875` (`[0.9750, 0.9961]`) | `0.7460 ± 0.0284` | `-0.2415` | `0.45 ms` |
-| **Random Forest** *(160 trees, balanced)* | `0.9924` | — | — | `20.89 ms` |
-| **Primary (`HistGradientBoosting`)** | **`0.9920`** (`[0.9770, 0.9995]`) | **`0.7722 ± 0.0383`** | **`-0.2198`** | **`21.80 ms`** |
+| **Logistic Regression** *(scaled, balanced)* | `0.9875` (`[0.9750, 0.9961]`) | `0.7460 ± 0.0284` | `-0.2415` | `0.23 ms` |
+| **Random Forest** *(160 trees, balanced)* | `0.9924` | — | — | `7.07 ms` |
+| **Primary (`HistGradientBoosting`)** | **`0.9920`** (`[0.9770, 0.9995]`) | **`0.7722 ± 0.0383`** | **`-0.2198`** | **`8.82 ms`** |
 
 <p align="center">
   <img src="./docs/images/pr_curves.png" alt="Precision-Recall Curves: Clean vs Hard Noisy Split" width="900" />

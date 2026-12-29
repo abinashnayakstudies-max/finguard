@@ -125,7 +125,14 @@ def test_drift_monitor_detects_insufficient_and_shifted_batches():
 
     too_small = evaluate_drift(stats, [extract_feature_dict(_make_normal_event()) for _ in range(3)])
     assert too_small["sampleCount"] == 3
-    assert too_small["overallStatus"] == "healthy"
+    assert too_small["overallStatus"] == "unavailable"
+    assert too_small["maxPsi"] is None
+
+    # Severely shifted batch (including out-of-range values) must clip & flag drift
+    extreme = [extract_feature_dict(_make_mule_event(amount=500000.0, payeeFanIn1h=100, payeePassThroughRatio=0.99)) for _ in range(40)]
+    extreme_res = evaluate_drift(stats, extreme)
+    assert extreme_res["overallStatus"] == "drifted"
+    assert extreme_res["maxPsi"] >= 0.25
 
     # Severely shifted batch (all extreme mule events) must flag drift
     shifted = [extract_feature_dict(_make_mule_event(amount=90000.0, payeeFanIn1h=30, payeePassThroughRatio=0.99)) for _ in range(40)]

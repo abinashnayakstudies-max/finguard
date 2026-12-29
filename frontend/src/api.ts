@@ -92,7 +92,7 @@ export async function fetchHealth() {
 }
 
 export async function fetchCases(): Promise<{ cases: InvestigationCase[]; simulatorRunning: boolean }> {
-  const res = await fetch(url("/api/cases"));
+  const res = await fetch(url("/api/cases"), { headers: authHeaders() });
   if (!res.ok) throw new Error("Failed to load cases");
   return res.json();
 }
@@ -128,7 +128,7 @@ export async function checkCustomPayment(payload: CustomPaymentInput): Promise<I
 export async function triggerSimulation(scenario?: ScenarioType): Promise<InvestigationCase> {
   const res = await fetch(url("/api/simulate/trigger"), {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: authHeaders({ "Content-Type": "application/json" }),
     body: JSON.stringify({ scenario }),
   });
   if (!res.ok) throw new Error("Failed to trigger simulation");
@@ -139,7 +139,7 @@ export async function triggerSimulation(scenario?: ScenarioType): Promise<Invest
 export async function toggleSimulator(running?: boolean): Promise<boolean> {
   const res = await fetch(url("/api/simulate/toggle"), {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: authHeaders({ "Content-Type": "application/json" }),
     body: JSON.stringify(typeof running === "boolean" ? { running } : {}),
   });
   const data = await res.json();
@@ -224,21 +224,37 @@ export async function askPolicyChat(question: string): Promise<{
 }> {
   const res = await fetch(url("/api/policy/chat"), {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: authHeaders({ "Content-Type": "application/json" }),
     body: JSON.stringify({ question }),
   });
   if (!res.ok) throw new Error("Policy chat request failed");
   return res.json();
 }
 
-export function openCaseStream(onEvent: (type: string, data: unknown) => void): EventSource {
-  const es = new EventSource(url("/api/stream"));
-  es.addEventListener("case", (e) => onEvent("case", JSON.parse((e as MessageEvent).data)));
-  es.addEventListener("case_updated", (e) =>
-    onEvent("case_updated", JSON.parse((e as MessageEvent).data))
-  );
-  es.addEventListener("simulator", (e) =>
-    onEvent("simulator", JSON.parse((e as MessageEvent).data))
-  );
+export async function fetchStreamTicket(): Promise<string> {
+  const res = await fetch(url("/api/auth/stream-ticket"), {
+    method: "POST",
+    headers: authHeaders(),
+  });
+  if (!res.ok) throw new Error("Failed to obtain stream ticket");
+  const data = (await res.json()) as { ticket: string };
+  return data.ticket;
+}
+
+export function openCaseStream(
+  ticket: string,
+  onEvent: (type: string, data: unknown) => void
+): EventSource {
+  const es = new EventSource(url(`/api/stream?ticket=${encodeURIComponent(ticket)}`));
+  const safeParse = (type: string, e: Event) => {
+    try {
+      onEvent(type, JSON.parse((e as MessageEvent).data));
+    } catch {
+      // Ignore malformed SSE event payloads
+    }
+  };
+  es.addEventListener("case", (e) => safeParse("case", e));
+  es.addEventListener("case_updated", (e) => safeParse("case_updated", e));
+  es.addEventListener("simulator", (e) => safeParse("simulator", e));
   return es;
 }

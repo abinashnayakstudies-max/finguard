@@ -31,6 +31,7 @@ export default function () {
 
   const res = http.post(`${BASE_URL}/api/check`, payload, {
     headers: { "Content-Type": "application/json" },
+    responseCallback: http.expectedStatuses(201, 429),
   });
 
   check(res, {

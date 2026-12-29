@@ -18,10 +18,13 @@ interface StoredUser extends PublicUser {
   salt: string;
 }
 
-const USERS_FILE = path.resolve(__dirname, "../../data/users.json");
+const USERS_FILE = process.env.FINGUARD_USERS_FILE
+  ? path.resolve(process.env.FINGUARD_USERS_FILE)
+  : path.resolve(__dirname, "../../data/users.json");
 const TOKEN_SECRET =
   process.env.AUTH_SECRET || "finguard-local-dev-secret-change-in-production";
 const TOKEN_TTL_MS = 1000 * 60 * 60 * 24 * 7; // 7 days
+const STREAM_TICKET_TTL_MS = 60 * 1000; // 60 seconds
 
 function hashPassword(password: string, salt: string): string {
   return crypto.scryptSync(password, salt, 64).toString("hex");
@@ -60,7 +63,9 @@ class AuthService {
   private persist(): void {
     try {
       fs.mkdirSync(path.dirname(USERS_FILE), { recursive: true });
-      fs.writeFileSync(USERS_FILE, JSON.stringify(this.users, null, 2), "utf-8");
+      const tmp = `${USERS_FILE}.${process.pid}.${Date.now()}.tmp`;
+      fs.writeFileSync(tmp, JSON.stringify(this.users, null, 2), "utf-8");
+      fs.renameSync(tmp, USERS_FILE);
     } catch {
       // Non-fatal in read-only environments
     }
@@ -175,7 +180,51 @@ class AuthService {
         sub: string;
         exp: number;
       };
-      if (Date.now() > decoded.exp) return null;
+      if (typeof decoded.exp !== "number" || Date.now() > decoded.exp) return null;
+      const user = this.users.find((u) => u.userId === decoded.sub);
+      return user ? toPublic(user) : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Short-lived single-purpose ticket so EventSource SSE never puts the 7-day
+   * Bearer token in query strings / server access logs.
+   */
+  issueStreamTicket(user: PublicUser): string {
+    const payload = Buffer.from(
+      JSON.stringify({
+        purpose: "sse_stream",
+        sub: user.userId,
+        exp: Date.now() + STREAM_TICKET_TTL_MS,
+      })
+    ).toString("base64url");
+    const sig = crypto
+      .createHmac("sha256", TOKEN_SECRET)
+      .update(payload)
+      .digest("base64url");
+    return `${payload}.${sig}`;
+  }
+
+  verifyStreamTicket(ticket: string): PublicUser | null {
+    try {
+      const [payload, sig] = ticket.split(".");
+      if (!payload || !sig) return null;
+      const expected = crypto
+        .createHmac("sha256", TOKEN_SECRET)
+        .update(payload)
+        .digest("base64url");
+      const a = Buffer.from(sig);
+      const b = Buffer.from(expected);
+      if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
+      const decoded = JSON.parse(Buffer.from(payload, "base64url").toString("utf-8")) as {
+        purpose?: string;
+        sub?: string;
+        exp?: number;
+      };
+      if (decoded.purpose !== "sse_stream") return null;
+      if (typeof decoded.exp !== "number" || Date.now() > decoded.exp) return null;
       const user = this.users.find((u) => u.userId === decoded.sub);
       return user ? toPublic(user) : null;
     } catch {

@@ -173,13 +173,20 @@ function computeHeuristicFallbackScore(event: UpiEvent): MlScoreResult {
   };
 }
 
+function mlHeaders(extra?: Record<string, string>): Record<string, string> {
+  return {
+    ...(config.mlInternalToken ? { "X-Internal-Token": config.mlInternalToken } : {}),
+    ...(extra ?? {}),
+  };
+}
+
 export async function scoreTransaction(event: UpiEvent): Promise<MlScoreResult> {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), Math.max(25, config.mlTimeoutMs));
   try {
     const resp = await fetch(`${config.mlServiceUrl}/score`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: mlHeaders({ "Content-Type": "application/json" }),
       signal: controller.signal,
       body: JSON.stringify({
         txId: event.txId,

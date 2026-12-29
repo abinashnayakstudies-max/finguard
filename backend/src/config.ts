@@ -15,6 +15,7 @@ export const config = {
   nodeEnv: process.env.NODE_ENV ?? "development",
   corsOrigin: process.env.CORS_ORIGIN ?? "http://localhost:5173",
   mlServiceUrl: normalizeServiceUrl(process.env.ML_SERVICE_URL ?? "http://localhost:8000"),
+  mlInternalToken: (process.env.ML_INTERNAL_TOKEN ?? "").trim(),
   mlTimeoutMs: Number(process.env.ML_TIMEOUT_MS ?? 350),
   tierNudgeThreshold: Number(process.env.TIER_NUDGE_THRESHOLD ?? 0.55),
   tierHoldThreshold: Number(process.env.TIER_HOLD_THRESHOLD ?? 0.70),

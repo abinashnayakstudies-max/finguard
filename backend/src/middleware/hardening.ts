@@ -7,7 +7,8 @@ import { NextFunction, Request, Response } from "express";
  */
 export function requestLogger(req: Request, res: Response, next: NextFunction): void {
   const incomingId = typeof req.headers["x-request-id"] === "string" ? req.headers["x-request-id"].trim() : "";
-  const reqId = incomingId || `fg-${crypto.randomBytes(6).toString("hex")}`;
+  const safeIncoming = /^[a-zA-Z0-9._-]{1,64}$/.test(incomingId) ? incomingId : "";
+  const reqId = safeIncoming || `fg-${crypto.randomBytes(6).toString("hex")}`;
   res.setHeader("X-Request-Id", reqId);
   (req as Request & { reqId?: string }).reqId = reqId;
 
@@ -64,11 +65,42 @@ export function createRateLimiter(opts: { windowMs: number; max: number; name?: 
     bucket.timestamps.push(now);
     buckets.set(key, bucket);
 
-    // Lightweight periodic cap so memory stays bounded
+    // Prune expired buckets before evicting active keys
     if (buckets.size > 5000) {
-      const firstKey = buckets.keys().next().value;
-      if (firstKey) buckets.delete(firstKey);
+      for (const [k, v] of buckets) {
+        if (!v.timestamps.some((t) => now - t < opts.windowMs)) {
+          buckets.delete(k);
+        }
+      }
+      if (buckets.size > 5000) {
+        const firstKey = buckets.keys().next().value;
+        if (firstKey) buckets.delete(firstKey);
+      }
     }
     next();
   };
+}
+
+/** Wraps async Express 4 route handlers so rejected promises reach `errorHandler`. */
+export function asyncHandler(
+  fn: (req: Request, res: Response, next: NextFunction) => Promise<unknown>
+) {
+  return (req: Request, res: Response, next: NextFunction): void => {
+    Promise.resolve(fn(req, res, next)).catch(next);
+  };
+}
+
+/** Terminal JSON error handler — never leaks stack traces to clients. */
+export function errorHandler(err: unknown, req: Request, res: Response, _next: NextFunction): void {
+  const reqId = (req as Request & { reqId?: string }).reqId;
+  if (process.env.SUPPRESS_REQUEST_LOGS !== "true") {
+    console.error(JSON.stringify({
+      ts: new Date().toISOString(),
+      level: "error",
+      reqId,
+      message: err instanceof Error ? err.message : "Unhandled server error",
+    }));
+  }
+  if (res.headersSent) return;
+  res.status(500).json({ error: "Internal server error.", requestId: reqId });
 }

@@ -49,13 +49,17 @@ export class DataStore {
 
   private persist(): void {
     try {
-      fs.mkdirSync(path.dirname(DATA_FILE), { recursive: true });
+      const dir = path.dirname(DATA_FILE);
+      fs.mkdirSync(dir, { recursive: true });
       const snapshot: PersistedState = {
         cases: this.cases.slice(0, this.maxCases),
         auditLogs: this.auditLogs.slice(0, this.maxAudit),
         driftBuffer: this.driftBuffer.slice(0, 150),
       };
-      fs.writeFileSync(DATA_FILE, JSON.stringify(snapshot, null, 2), "utf-8");
+      // Atomic temp-file write + rename prevents corrupted JSON on crash
+      const tmp = `${DATA_FILE}.${process.pid}.${Date.now()}.tmp`;
+      fs.writeFileSync(tmp, JSON.stringify(snapshot, null, 2), "utf-8");
+      fs.renameSync(tmp, DATA_FILE);
     } catch {
       // Non-fatal in ephemeral read-only environments
     }
@@ -63,6 +67,7 @@ export class DataStore {
 
   saveCase(item: InvestigationCase): void {
     const idx = this.cases.findIndex((c) => c.caseId === item.caseId);
+    const isNew = idx < 0;
     if (idx >= 0) {
       this.cases[idx] = item;
     } else {
@@ -71,26 +76,29 @@ export class DataStore {
         this.cases = this.cases.slice(0, this.maxCases);
       }
     }
-    this.driftBuffer.unshift({
-      amount: item.event.amount,
-      senderAvgAmount30d: item.event.senderAvgAmount30d,
-      oldBalanceOrig: item.event.oldBalanceOrig,
-      hourOfDay: item.event.hourOfDay,
-      txVelocity10m: item.event.txVelocity10m,
-      txVelocity1h: item.event.txVelocity1h,
-      isNewPayee: item.event.isNewPayee,
-      payeeFanIn1h: item.event.payeeFanIn1h,
-      payeePassThroughRatio: item.event.payeePassThroughRatio,
-      deviceAccountCount: item.event.deviceAccountCount,
-      simSwapHoursAgo: item.event.simSwapHoursAgo,
-      screenShareActive: item.event.screenShareActive,
-      isCollectRequest: item.event.isCollectRequest,
-      nearThresholdStructuring: item.event.nearThresholdStructuring,
-      payeeRiskPrior: item.event.payeeRiskPrior,
-      geoVelocityKmh: item.event.geoVelocityKmh,
-    });
-    if (this.driftBuffer.length > 150) {
-      this.driftBuffer = this.driftBuffer.slice(0, 150);
+    // Only record newly scored events in driftBuffer (avoid duplicating on decision/dispute/STR updates)
+    if (isNew) {
+      this.driftBuffer.unshift({
+        amount: item.event.amount,
+        senderAvgAmount30d: item.event.senderAvgAmount30d,
+        oldBalanceOrig: item.event.oldBalanceOrig,
+        hourOfDay: item.event.hourOfDay,
+        txVelocity10m: item.event.txVelocity10m,
+        txVelocity1h: item.event.txVelocity1h,
+        isNewPayee: item.event.isNewPayee,
+        payeeFanIn1h: item.event.payeeFanIn1h,
+        payeePassThroughRatio: item.event.payeePassThroughRatio,
+        deviceAccountCount: item.event.deviceAccountCount,
+        simSwapHoursAgo: item.event.simSwapHoursAgo,
+        screenShareActive: item.event.screenShareActive,
+        isCollectRequest: item.event.isCollectRequest,
+        nearThresholdStructuring: item.event.nearThresholdStructuring,
+        payeeRiskPrior: item.event.payeeRiskPrior,
+        geoVelocityKmh: item.event.geoVelocityKmh,
+      });
+      if (this.driftBuffer.length > 150) {
+        this.driftBuffer = this.driftBuffer.slice(0, 150);
+      }
     }
     this.persist();
   }

@@ -11,7 +11,12 @@ from app.features import FEATURE_LABELS, FEATURE_NAMES
 
 def _compute_psi(expected_edges: List[float], expected_probs: List[float], actual_values: np.ndarray) -> float:
     edges = np.array(expected_edges, dtype=float)
-    hist, _ = np.histogram(actual_values, bins=edges)
+    # Clip extreme values into outer bins so out-of-range shifts trigger high PSI instead of disappearing
+    finite_vals = actual_values[np.isfinite(actual_values)]
+    if len(finite_vals) == 0:
+        return 0.0
+    clipped = np.clip(finite_vals, edges[0], edges[-1])
+    hist, _ = np.histogram(clipped, bins=edges)
     actual_probs = (hist + 1.0) / (hist.sum() + len(hist))
     exp_probs = np.array(expected_probs, dtype=float)
     psi = float(np.sum((actual_probs - exp_probs) * np.log(actual_probs / exp_probs)))
@@ -23,12 +28,12 @@ def evaluate_drift(baseline_stats: Dict, recent_events_features: List[Dict[str, 
         return {
             "engine": "psi_ks_monitor",
             "sampleCount": len(recent_events_features),
-            "overallStatus": "healthy",
-            "maxPsi": 0.0,
-            "avgPsi": 0.0,
+            "overallStatus": "unavailable",
+            "maxPsi": None,
+            "avgPsi": None,
             "driftedFeatures": [],
             "features": [],
-            "recommendation": "Collect at least 5 recent events for drift estimation.",
+            "recommendation": "Drift monitor unavailable (collect at least 5 recent events).",
         }
 
     # Check if Evidently is available for metadata tag

@@ -7,6 +7,9 @@ services:
     buildCommand: pip install -r requirements-deploy.txt && python scripts/evaluate.py
     startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
     healthCheckPath: /health
+    envVars:
+      - key: ML_INTERNAL_TOKEN
+        generateValue: true
 
   - type: web
     name: finguard-backend
@@ -21,6 +24,13 @@ services:
         value: production
       - key: AUTH_SECRET
         generateValue: true
+      - key: ALLOW_DEMO_OTP
+        value: "true"
+      - key: ML_INTERNAL_TOKEN
+        fromService:
+          type: web
+          name: finguard-ml-service
+          envVarKey: ML_INTERNAL_TOKEN
       - key: ML_TIMEOUT_MS
         value: "1500"
       - key: ML_SERVICE_URL

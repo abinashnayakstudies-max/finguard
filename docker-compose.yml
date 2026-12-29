@@ -56,9 +56,10 @@ services:
     container_name: finguard-backend
     environment:
       PORT: 4000
-      NODE_ENV: production
+      NODE_ENV: ${NODE_ENV:-development}
       CORS_ORIGIN: http://localhost:5173
-      AUTH_SECRET: ${AUTH_SECRET:-change-this-in-production}
+      AUTH_SECRET: ${AUTH_SECRET:-finguard-local-dev-secret-change-in-production}
+      ALLOW_DEMO_OTP: ${ALLOW_DEMO_OTP:-true}
       ML_SERVICE_URL: http://ml-service:8000
       ML_TIMEOUT_MS: ${ML_TIMEOUT_MS:-250}
       DATABASE_URL: postgresql://finguard:finguard_dev_password@postgres:5432/finguard

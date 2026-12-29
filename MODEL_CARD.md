@@ -5,7 +5,7 @@
 ---
 
 ## 1. Model Details & Intended Use
-- **Primary Model:** `HistGradientBoostingClassifier` (`scikit-learn`, `max_iter=220`, `class_weight="balanced"` via sample weights; supports `XGBoost`/`LightGBM` drop-in).
+- **Primary Model:** `HistGradientBoostingClassifier` (`scikit-learn`, `max_iter=180`, `class_weight="balanced"`; supports `XGBoost`/`LightGBM` drop-in).
 - **Alternatives Benchmarked:** Static rule baseline, tuned weighted rule baseline, `LogisticRegression` (scaled, balanced), and `RandomForest` (160 trees, balanced).
 - **Intended Use:** Pre-settlement UPI risk triage in a **3-tier cascaded funnel** (`ALLOW` / `30s NUDGE` / `INTERIM HOLD`). Only `HOLD` escalates to the PII-masked investigation agent, and **every account freeze requires mandatory human sign-off** (`RBI/DOS/2024-25/118 Clause 4.3`).
 - **Out-of-Scope / Prohibited Use:** Autonomous permanent account freezing without human review, production deployment on live UPI rails without retraining on matured bank chargeback labels and formal compliance audit.
@@ -16,8 +16,8 @@
 
 | Dataset Variant | Rows | Fraud Rate | Split Method | Characteristics |
 | :--- | :---: | :---: | :--- | :--- |
-| **Clean Synthetic** (`generate_dataset`) | `14,000` | `4.5%` | Chronological `timestamp_step` (`8,400` train / `2,800` val / `2,800` test) | PaySim-core + 13 UPI signals; high-value legit & micro-scam fraud included to prevent amount confounding |
-| **Hard / Noisy Stress Test** (`generate_hard_dataset`) | `14,000` × 5 seeds (`11, 22, 33, 42, 77`) | ~`5.7%` | Chronological 60/20/20 | Adds SME/family-device overlap, telemetry jitter, **`1.2%` label noise**, and 2 shifted typologies (`crypto_p2p_mule`, `dormant_burst`) |
+| **Clean Synthetic** (`generate_dataset`) | `14,000` | `4.5%` | Shuffled 60/20/20 split (`8,400` train / `2,800` val / `2,800` test; `timestamp_step` assigned post-shuffle — *not* true out-of-time) | PaySim-core + 13 UPI signals; high-value legit & micro-scam fraud included to prevent amount confounding |
+| **Hard / Noisy Stress Test** (`generate_hard_dataset`) | `14,000` × 5 seeds (`11, 22, 33, 42, 77`) | ~`5.7%` | Shuffled 60/20/20 split | Adds SME/family-device overlap, telemetry jitter, **`1.2%` symmetric label noise** (corrupts ~20% of positive labels), and 2 shifted typologies (`crypto_p2p_mule`, `dormant_burst`) |
 | **Real Kaggle PaySim CSV** (`PS_20174392719_1491204439457_log.csv`, `TRANSFER`/`CASH_OUT`) | `2,770,409` *(of 6.36M)* | `0.55%` test (`4,580` fraud) | Chronological `step` (70% train / 30% future test) | Evaluated **strict pre-settlement** vs **leaky `newbalanceOrig == 0` diagnostic** (`8,213` total fraud) |
 
 ---

@@ -59,7 +59,11 @@ class OtpService {
       throw err;
     }
 
-    const otp = String(crypto.randomInt(100000, 999999));
+    const otp = String(crypto.randomInt(100000, 1_000_000));
+    // Opportunistic sweep of expired OTP records to keep memory bounded
+    for (const [k, v] of this.records) {
+      if (now > v.expiresAt) this.records.delete(k);
+    }
     this.records.set(email, {
       email,
       otpHash: hashOtp(email, otp),
@@ -82,6 +86,9 @@ class OtpService {
         host,
         port,
         secure: port === 465,
+        connectionTimeout: 8_000,
+        greetingTimeout: 8_000,
+        socketTimeout: 10_000,
         auth: { user: smtpUser, pass: smtpPass },
       });
 
@@ -106,6 +113,7 @@ class OtpService {
     if (resendKey) {
       const resp = await fetch("https://api.resend.com/emails", {
         method: "POST",
+        signal: AbortSignal.timeout(8_000),
         headers: {
           Authorization: `Bearer ${resendKey}`,
           "Content-Type": "application/json",
@@ -129,7 +137,13 @@ class OtpService {
       };
     }
 
-    // 3. Local/Demo preview fallback (no mail credentials configured)
+    // 3. Demo preview fallback: ONLY in non-production or when explicitly opted in via ALLOW_DEMO_OTP=true
+    const allowDemoOtp =
+      process.env.NODE_ENV !== "production" || process.env.ALLOW_DEMO_OTP === "true";
+    if (!allowDemoOtp) {
+      this.records.delete(email);
+      throw new Error("EMAIL_PROVIDER_NOT_CONFIGURED");
+    }
     return {
       sent: true,
       expiresInSec: OTP_TTL_MS / 1000,

@@ -111,7 +111,7 @@ export function verifyFaithfulness(claim: string, citations: PolicyCitation[]): 
     tokenize(`${c.document} ${c.circularId} ${c.clause} ${c.text}`).forEach((t) => citeTokens.add(t));
   }
   const hit = [...claimTokens].filter((t) => citeTokens.has(t)).length;
-  return Number(Math.min(0.99, Math.max(0.15, hit / claimTokens.size)).toFixed(4));
+  return Number(Math.min(0.99, Math.max(0.0, hit / claimTokens.size)).toFixed(4));
 }
 
 export async function queryPolicyRag(query: string, topK = 3): Promise<{
@@ -124,7 +124,10 @@ export async function queryPolicyRag(query: string, topK = 3): Promise<{
   try {
     const resp = await fetch(`${config.mlServiceUrl}/rag/query`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        ...(config.mlInternalToken ? { "X-Internal-Token": config.mlInternalToken } : {}),
+      },
       signal: controller.signal,
       body: JSON.stringify({ query, topK }),
     });

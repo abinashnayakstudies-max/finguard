@@ -20,6 +20,7 @@ import {
   fetchCurrentUser,
   fetchHealth,
   fetchMetrics,
+  fetchStreamTicket,
   fetchStrExport,
   openCaseStream,
   submitDecision,
@@ -116,20 +117,33 @@ export function App() {
       .then((m) => setMetrics(m))
       .catch(() => {});
 
-    const es = openCaseStream((type, payload) => {
-      if (type === "case") {
-        const item = payload as InvestigationCase;
-        setCases((prev) => [item, ...prev.filter((c) => c.caseId !== item.caseId)].slice(0, 80));
-        setLastUpdated(new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }));
-      } else if (type === "case_updated") {
-        const item = payload as InvestigationCase;
-        setCases((prev) => prev.map((c) => (c.caseId === item.caseId ? item : c)));
-      } else if (type === "simulator") {
-        setSimulatorRunning(Boolean((payload as { simulatorRunning: boolean }).simulatorRunning));
-      }
-    });
+    let cancelled = false;
+    let es: EventSource | null = null;
 
-    return () => es.close();
+    fetchStreamTicket()
+      .then((ticket) => {
+        if (cancelled) return;
+        es = openCaseStream(ticket, (type, payload) => {
+          if (type === "case") {
+            const item = payload as InvestigationCase;
+            setCases((prev) => [item, ...prev.filter((c) => c.caseId !== item.caseId)].slice(0, 80));
+            setLastUpdated(new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }));
+          } else if (type === "case_updated") {
+            const item = payload as InvestigationCase;
+            setCases((prev) => prev.map((c) => (c.caseId === item.caseId ? item : c)));
+          } else if (type === "simulator") {
+            setSimulatorRunning(Boolean((payload as { simulatorRunning: boolean }).simulatorRunning));
+          }
+        });
+      })
+      .catch(() => {
+        // SSE falls back silently if ticket fetch fails
+      });
+
+    return () => {
+      cancelled = true;
+      es?.close();
+    };
   }, [user]);
 
   const handleAuthenticated = (authUser: AuthUser, token: string) => {
@@ -140,7 +154,15 @@ export function App() {
 
   const handleLogout = () => {
     localStorage.removeItem(TOKEN_KEY);
+    sessionStorage.removeItem("finguard_policy_chat_v1");
     setUser(null);
+    setCases([]);
+    setSelectedId(null);
+    setMetrics(null);
+    setSearchQuery("");
+    setTierFilter("ALL");
+    setModal(null);
+    setCheckModalOpen(false);
     setAvatarOpen(false);
   };
 
@@ -493,9 +515,10 @@ export function App() {
 
                       <div className="p-5">
                         {detailTab === "explain" && <ExplainPanel caseItem={selected} />}
-                        {detailTab === "graph" && <MuleGraphView graph={selected.muleGraph} />}
+                        {detailTab === "graph" && <MuleGraphView key={selected.caseId} graph={selected.muleGraph} />}
                         {detailTab === "agent" && (
                           <AgentTracePanel
+                            key={selected.caseId}
                             caseItem={selected}
                             currentUserRole={user.role}
                             currentUserLabel={`${user.name} (${user.role})`}

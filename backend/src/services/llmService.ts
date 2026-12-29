@@ -1,4 +1,5 @@
 import { config } from "../config";
+import { redactPii } from "./pii";
 import { BilingualNudge, InvestigationCase, MlScoreResult, MuleGraphResult, PiiMaskResult, PolicyCitation, UpiEvent } from "../types";
 
 export function buildBilingualNudge(event: UpiEvent, score: MlScoreResult): BilingualNudge {
@@ -82,6 +83,7 @@ export async function generateGroundedCaseReport(params: {
 
       const resp = await fetch("https://api.anthropic.com/v1/messages", {
         method: "POST",
+        signal: AbortSignal.timeout(12_000),
         headers: {
           "content-type": "application/json",
           "x-api-key": config.anthropicApiKey,
@@ -154,8 +156,10 @@ export async function generatePolicyChatAnswer(
 ): Promise<{ answer: string; source: "claude_api" | "grounded_local_synthesizer" }> {
   if (config.anthropicApiKey) {
     try {
+      const maskedQuestion = redactPii(question, []).maskedText;
       const resp = await fetch("https://api.anthropic.com/v1/messages", {
         method: "POST",
+        signal: AbortSignal.timeout(12_000),
         headers: {
           "content-type": "application/json",
           "x-api-key": config.anthropicApiKey,
@@ -167,7 +171,7 @@ export async function generatePolicyChatAnswer(
           messages: [
             {
               role: "user",
-              content: `Answer this Indian BFSI compliance question concisely in 2-4 sentences using ONLY the verified policy clauses below and cite their Circular IDs.\n\nQuestion: ${question}\n\nClauses:\n${citations
+              content: `Answer this Indian BFSI compliance question concisely in 2-4 sentences using ONLY the verified policy clauses below and cite their Circular IDs.\n\nQuestion: ${maskedQuestion}\n\nClauses:\n${citations
                 .map((c) => `[${c.circularId} | ${c.clause}] ${c.text}`)
                 .join("\n")}`,
             },

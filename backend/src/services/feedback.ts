@@ -48,7 +48,7 @@ class FeedbackService {
     decision: "APPROVE_FREEZE_STR" | "RELEASE_FALSE_POSITIVE",
     approvedBy: string,
     notes: string
-  ): FeedbackRecord {
+  ): { saved: boolean; record: FeedbackRecord } {
     const rec: FeedbackRecord = {
       recordedAt: new Date().toISOString(),
       caseId: item.caseId,
@@ -78,14 +78,16 @@ class FeedbackService {
         geoVelocityKmh: item.event.geoVelocityKmh,
       },
     };
+    let saved = false;
     try {
       const file = getFeedbackFile();
       fs.mkdirSync(path.dirname(file), { recursive: true });
       fs.appendFileSync(file, JSON.stringify(rec) + "\n", "utf-8");
+      saved = true;
     } catch {
-      // Non-fatal on ephemeral read-only disk
+      saved = false;
     }
-    return rec;
+    return { saved, record: rec };
   }
 
   listAll(): FeedbackRecord[] {

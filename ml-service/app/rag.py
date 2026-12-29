@@ -93,7 +93,8 @@ class HybridPolicyRAG:
 
             client = QdrantClient(url=qdrant_url, timeout=1.5)
             client.get_collections()
-            self.backend = "qdrant_hybrid"
+            # Keep backend label honest: search() currently runs local BM25 + TF-IDF
+            self.backend = "local_hybrid_bm25_tfidf"
         except Exception:
             self.backend = "local_hybrid_bm25_tfidf"
 

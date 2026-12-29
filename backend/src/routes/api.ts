@@ -14,7 +14,8 @@ import { config } from "../config";
 import { authService } from "../services/auth";
 import { otpService } from "../services/otp";
 import { feedbackService } from "../services/feedback";
-import { createRateLimiter } from "../middleware/hardening";
+import { redactPii } from "../services/pii";
+import { asyncHandler, createRateLimiter } from "../middleware/hardening";
 import { AuthenticatedRequest, requireAuth, requireRole } from "../middleware/auth";
 import { InvestigationCase, ScenarioType, UpiEvent } from "../types";
 
@@ -22,13 +23,54 @@ export const apiRouter = Router();
 
 const authLimiter = createRateLimiter({ windowMs: 60_000, max: 20, name: "auth" });
 const checkLimiter = createRateLimiter({ windowMs: 60_000, max: 60, name: "check" });
+const simLimiter = createRateLimiter({ windowMs: 60_000, max: 30, name: "sim" });
+const chatLimiter = createRateLimiter({ windowMs: 60_000, max: 30, name: "chat" });
 
-// Server-Sent Events subscribers for live dashboard updates
+const MAX_SSE_CLIENTS = 100;
 const sseClients = new Set<Response>();
 
+function maskTail(val: string, keep = 4): string {
+  const cleaned = val.trim();
+  if (cleaned.length <= keep) return "XXXX";
+  return `${"X".repeat(Math.min(8, cleaned.length - keep))}${cleaned.slice(-keep)}`;
+}
+
+/**
+ * Strips the reverse pseudonym `tokenMap` / `originalPreview` and masks raw
+ * government/banking identifiers before returning a case over HTTP or SSE.
+ */
+function sanitizeCaseForClient(item: InvestigationCase): InvestigationCase {
+  const maskedEvent: UpiEvent = {
+    ...item.event,
+    senderPhone: maskTail(item.event.senderPhone, 2),
+    senderAccount: maskTail(item.event.senderAccount, 4),
+    senderAadhaar: `XXXX XXXX ${item.event.senderAadhaar.replace(/\D/g, "").slice(-4) || "XXXX"}`,
+    senderPan: maskTail(item.event.senderPan, 2),
+  };
+  return {
+    ...item,
+    event: maskedEvent,
+    piiRedaction: item.piiRedaction
+      ? {
+          ...item.piiRedaction,
+          originalPreview: "[redacted-vault-only]",
+          tokenMap: {},
+        }
+      : undefined,
+  };
+}
+
 function broadcast(event: string, payload: unknown) {
-  const data = `event: ${event}\ndata: ${JSON.stringify(payload)}\n\n`;
+  const safePayload =
+    (event === "case" || event === "case_updated") && payload && typeof payload === "object"
+      ? sanitizeCaseForClient(payload as InvestigationCase)
+      : payload;
+  const data = `event: ${event}\ndata: ${JSON.stringify(safePayload)}\n\n`;
   for (const res of sseClients) {
+    if (res.destroyed || res.writableEnded) {
+      sseClients.delete(res);
+      continue;
+    }
     try {
       res.write(data);
     } catch {
@@ -101,7 +143,7 @@ const LoginSchema = z.object({
   password: z.string().min(1).max(120),
 });
 
-apiRouter.post("/auth/otp/send", authLimiter, async (req: Request, res: Response) => {
+apiRouter.post("/auth/otp/send", authLimiter, asyncHandler(async (req: Request, res: Response) => {
   const parsed = OtpSendSchema.safeParse(req.body ?? {});
   if (!parsed.success) return res.status(400).json({ error: "Please enter a valid Gmail or email address." });
   try {
@@ -112,9 +154,14 @@ apiRouter.post("/auth/otp/send", authLimiter, async (req: Request, res: Response
       const wait = (err as Error & { retryAfterSec?: number }).retryAfterSec ?? 30;
       return res.status(429).json({ error: `Please wait ${wait}s before requesting another OTP.`, retryAfterSec: wait });
     }
+    if (err instanceof Error && err.message === "EMAIL_PROVIDER_NOT_CONFIGURED") {
+      return res.status(503).json({
+        error: "Email OTP delivery is not configured on this server. Configure SMTP_USER/SMTP_PASS or RESEND_API_KEY.",
+      });
+    }
     return res.status(500).json({ error: "Failed to send OTP." });
   }
-});
+}));
 
 apiRouter.post("/auth/otp/verify", authLimiter, (req: Request, res: Response) => {
   const parsed = OtpVerifySchema.safeParse(req.body ?? {});
@@ -172,18 +219,48 @@ apiRouter.get("/auth/me", (req: Request, res: Response) => {
   return res.json({ user });
 });
 
+apiRouter.post("/auth/stream-ticket", requireAuth, (req: AuthenticatedRequest, res: Response) => {
+  const ticket = authService.issueStreamTicket(req.user!);
+  return res.json({ ticket, expiresInSec: 60 });
+});
+
 apiRouter.get("/stream", (req: Request, res: Response) => {
+  const ticket = typeof req.query.ticket === "string" ? req.query.ticket.trim() : "";
+  const user = ticket ? authService.verifyStreamTicket(ticket) : null;
+  if (!user) {
+    return res.status(401).json({ error: "Valid stream ticket required." });
+  }
+  if (sseClients.size >= MAX_SSE_CLIENTS) {
+    return res.status(503).json({ error: "Stream capacity reached. Retry shortly." });
+  }
   res.writeHead(200, {
     "Content-Type": "text/event-stream",
     "Cache-Control": "no-cache",
     Connection: "keep-alive",
+    "X-Accel-Buffering": "no",
   });
   res.write(`event: connected\ndata: ${JSON.stringify({ ok: true, simulatorRunning })}\n\n`);
   sseClients.add(res);
-  req.on("close", () => sseClients.delete(res));
+  const heartbeat = setInterval(() => {
+    if (res.destroyed || res.writableEnded) {
+      clearInterval(heartbeat);
+      sseClients.delete(res);
+      return;
+    }
+    try {
+      res.write(": ping\n\n");
+    } catch {
+      clearInterval(heartbeat);
+      sseClients.delete(res);
+    }
+  }, 25_000);
+  req.on("close", () => {
+    clearInterval(heartbeat);
+    sseClients.delete(res);
+  });
 });
 
-apiRouter.get("/health", async (_req: Request, res: Response) => {
+apiRouter.get("/health", asyncHandler(async (_req: Request, res: Response) => {
   const ml = await fetchMlHealth();
   res.json({
     status: "ok",
@@ -195,20 +272,20 @@ apiRouter.get("/health", async (_req: Request, res: Response) => {
     simulatorRunning,
     caseCount: store.listCases(200).length,
   });
-});
+}));
 
-apiRouter.get("/cases", (_req: Request, res: Response) => {
+apiRouter.get("/cases", requireAuth, (_req: AuthenticatedRequest, res: Response) => {
   res.json({
-    cases: store.listCases(80),
+    cases: store.listCases(80).map(sanitizeCaseForClient),
     simulatorRunning,
   });
 });
 
-apiRouter.get("/cases/:caseId", (req: Request, res: Response) => {
+apiRouter.get("/cases/:caseId", requireAuth, (req: AuthenticatedRequest, res: Response) => {
   const found = store.getCase(String(req.params.caseId));
   if (!found) return res.status(404).json({ error: "Case not found" });
   const audit = store.listAudit(200).filter((a) => a.caseId === found.caseId);
-  return res.json({ caseItem: found, auditTrail: audit });
+  return res.json({ caseItem: sanitizeCaseForClient(found), auditTrail: audit });
 });
 
 const SimulateSchema = z.object({
@@ -217,12 +294,12 @@ const SimulateSchema = z.object({
     .optional(),
 });
 
-apiRouter.post("/simulate/trigger", async (req: Request, res: Response) => {
+apiRouter.post("/simulate/trigger", requireAuth, simLimiter, asyncHandler(async (req: Request, res: Response) => {
   const parsed = SimulateSchema.safeParse(req.body ?? {});
   if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
   const created = await processAndBroadcastScenario(parsed.data.scenario);
-  return res.status(201).json({ caseItem: created });
-});
+  return res.status(201).json({ caseItem: sanitizeCaseForClient(created) });
+}));
 
 const CustomCheckSchema = z.object({
   amount: z.number().positive().max(10_000_000),
@@ -241,7 +318,7 @@ const CustomCheckSchema = z.object({
   narration: z.string().max(160).default("Custom UPI payment check"),
 });
 
-apiRouter.post("/check", checkLimiter, async (req: Request, res: Response) => {
+apiRouter.post("/check", checkLimiter, asyncHandler(async (req: Request, res: Response) => {
   const parsed = CustomCheckSchema.safeParse(req.body ?? {});
   if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
 
@@ -298,10 +375,10 @@ apiRouter.post("/check", checkLimiter, async (req: Request, res: Response) => {
   };
 
   const created = await processAndBroadcastEvent(event);
-  return res.status(201).json({ caseItem: created });
-});
+  return res.status(201).json({ caseItem: sanitizeCaseForClient(created) });
+}));
 
-apiRouter.post("/simulate/toggle", (req: Request, res: Response) => {
+apiRouter.post("/simulate/toggle", requireAuth, (req: AuthenticatedRequest, res: Response) => {
   const wantRun = typeof req.body?.running === "boolean" ? req.body.running : !simulatorRunning;
   if (wantRun && !simulatorRunning) {
     simulatorRunning = true;
@@ -337,8 +414,16 @@ apiRouter.post("/cases/:caseId/decision", requireAuth, (req: AuthenticatedReques
     });
   }
 
-  // Always derive approver identity from the verified server token (never request body)
+  // Enforce legal state transitions so finalized cases cannot be overwritten
+  if (item.status !== "AWAITING_APPROVAL" && item.status !== "DISPUTED_BY_USER") {
+    return res.status(409).json({
+      error: `Case ${item.caseId} is already finalized with status ${item.status} and cannot be overwritten.`,
+    });
+  }
+
+  // Always derive approver identity from verified server token and mask PII in free-text notes
   const verifiedActorLabel = `${actor.name} (${actor.role})`;
+  const safeNotes = parsed.data.notes ? redactPii(parsed.data.notes, [actor.name, item.event.senderName]).maskedText : "";
   const now = new Date().toISOString();
   item.status =
     parsed.data.decision === "APPROVE_FREEZE_STR"
@@ -349,7 +434,7 @@ apiRouter.post("/cases/:caseId/decision", requireAuth, (req: AuthenticatedReques
     required: true,
     decision: parsed.data.decision,
     approvedBy: verifiedActorLabel,
-    notes: parsed.data.notes,
+    notes: safeNotes,
     decidedAt: now,
   };
   item.agentTrace.push({
@@ -365,11 +450,11 @@ apiRouter.post("/cases/:caseId/decision", requireAuth, (req: AuthenticatedReques
   });
 
   store.saveCase(item);
-  const feedbackRec = feedbackService.recordDecision(
+  const feedbackResult = feedbackService.recordDecision(
     item,
     parsed.data.decision,
     verifiedActorLabel,
-    parsed.data.notes
+    safeNotes
   );
   store.addAudit({
     auditId: `AUD-${Date.now().toString().slice(-6)}-${Math.floor(Math.random() * 900 + 100)}`,
@@ -378,13 +463,13 @@ apiRouter.post("/cases/:caseId/decision", requireAuth, (req: AuthenticatedReques
     txId: item.event.txId,
     actor: `USER:${actor.userId}`,
     action: parsed.data.decision,
-    details: `${verifiedActorLabel}: ${parsed.data.notes || "Reviewed SHAP, 2-hop graph, and policy citations."} [Feedback label=${feedbackRec.label} queued]`,
+    details: `${verifiedActorLabel}: ${safeNotes || "Reviewed SHAP, 2-hop graph, and policy citations."} [Feedback label=${feedbackResult.record.label} ${feedbackResult.saved ? "queued" : "write_failed"}]`,
     citedCirculars: item.citations.map((c) => c.circularId),
     piiMasked: true,
   });
 
   broadcast("case_updated", item);
-  return res.json({ caseItem: item, feedbackQueued: feedbackService.getStats() });
+  return res.json({ caseItem: sanitizeCaseForClient(item), feedbackQueued: feedbackService.getStats(), feedbackSaved: feedbackResult.saved });
 });
 
 apiRouter.get("/feedback/stats", requireAuth, (_req: AuthenticatedRequest, res: Response) => {
@@ -409,12 +494,19 @@ apiRouter.post("/cases/:caseId/dispute", requireAuth, (req: AuthenticatedRequest
   const parsed = DisputeSchema.safeParse(req.body ?? {});
   if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
 
+  if (item.status !== "NUDGED" && item.status !== "AWAITING_APPROVAL") {
+    return res.status(409).json({
+      error: `Cannot dispute case ${item.caseId} with status ${item.status}.`,
+    });
+  }
+
+  const safeReason = redactPii(parsed.data.reason, [actor.name, item.event.senderName]).maskedText;
   const now = new Date().toISOString();
   item.status = "DISPUTED_BY_USER";
   item.updatedAt = now;
   item.dispute = {
     reportedAt: now,
-    reason: parsed.data.reason,
+    reason: safeReason,
     channel: "USER_APP_DISPUTE",
   };
   item.humanApproval = { required: true };
@@ -426,13 +518,13 @@ apiRouter.post("/cases/:caseId/dispute", requireAuth, (req: AuthenticatedRequest
     txId: item.event.txId,
     actor: `USER:${actor.userId}`,
     action: "USER_DISPUTE_SUBMITTED",
-    details: `${actor.name} (${actor.role}) logged dispute: "${parsed.data.reason}"`,
+    details: `${actor.name} (${actor.role}) logged dispute: "${safeReason}"`,
     citedCirculars: ["RBI/2020-21/74"],
     piiMasked: true,
   });
 
   broadcast("case_updated", item);
-  return res.json({ caseItem: item });
+  return res.json({ caseItem: sanitizeCaseForClient(item) });
 });
 
 apiRouter.get("/cases/:caseId/str", requireAuth, (req: AuthenticatedRequest, res: Response) => {
@@ -453,21 +545,22 @@ const ChatSchema = z.object({
   question: z.string().min(3).max(400),
 });
 
-apiRouter.post("/policy/chat", async (req: Request, res: Response) => {
+apiRouter.post("/policy/chat", requireAuth, chatLimiter, asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
   const parsed = ChatSchema.safeParse(req.body ?? {});
   if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
 
-  const ragRes = await queryPolicyRag(parsed.data.question, 3);
-  const synth = await generatePolicyChatAnswer(parsed.data.question, ragRes.results);
+  const maskedQ = redactPii(parsed.data.question, [req.user!.name]).maskedText;
+  const ragRes = await queryPolicyRag(maskedQ, 3);
+  const synth = await generatePolicyChatAnswer(maskedQ, ragRes.results);
   return res.json({
-    question: parsed.data.question,
+    question: maskedQ,
     answer: synth.answer,
     source: synth.source,
     ragBackend: ragRes.backend,
     faithfulness: ragRes.faithfulness,
     citations: ragRes.results,
   });
-});
+}));
 
 async function loadArtifactJson(filename: string, remotePath: string): Promise<Record<string, unknown> | null> {
   const localPath = path.resolve(__dirname, `../../../ml-service/artifacts/${filename}`);
@@ -481,7 +574,10 @@ async function loadArtifactJson(filename: string, remotePath: string): Promise<R
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 1500);
   try {
-    const resp = await fetch(`${config.mlServiceUrl}${remotePath}`, { signal: controller.signal });
+    const resp = await fetch(`${config.mlServiceUrl}${remotePath}`, {
+      signal: controller.signal,
+      headers: config.mlInternalToken ? { "X-Internal-Token": config.mlInternalToken } : undefined,
+    });
     if (resp.ok) {
       const data = (await resp.json()) as Record<string, unknown>;
       return data.status === "missing" ? null : data;
@@ -494,7 +590,7 @@ async function loadArtifactJson(filename: string, remotePath: string): Promise<R
   return null;
 }
 
-apiRouter.get("/metrics", async (_req: Request, res: Response) => {
+apiRouter.get("/metrics", asyncHandler(async (_req: Request, res: Response) => {
   // Read real evaluation JSONs locally, or fetch from ml-service when deployed in separate containers
   const [evalMetrics, hardEval, loadTest] = await Promise.all([
     loadArtifactJson("metrics.json", "/metrics"),
@@ -529,7 +625,10 @@ apiRouter.get("/metrics", async (_req: Request, res: Response) => {
     try {
       const resp = await fetch(`${config.mlServiceUrl}/drift`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          ...(config.mlInternalToken ? { "X-Internal-Token": config.mlInternalToken } : {}),
+        },
         signal: controller.signal,
         body: JSON.stringify({ events: driftEvents }),
       });
@@ -571,4 +670,4 @@ apiRouter.get("/metrics", async (_req: Request, res: Response) => {
     },
     drift,
   });
-});
+}));

@@ -6,14 +6,16 @@ import path from "node:path";
 import express from "express";
 import type { Server } from "node:http";
 
-// Isolate test storage & feedback log so running `npm test` never clobbers live dev state
+// Isolate test storage, users, & feedback log so running `npm test` never clobbers live dev state
 const TEST_DATA_FILE = path.join(os.tmpdir(), `finguard-test-${process.pid}.json`);
+const TEST_USERS_FILE = path.join(os.tmpdir(), `finguard-users-${process.pid}.json`);
 const TEST_FEEDBACK_FILE = path.join(os.tmpdir(), `finguard-feedback-${process.pid}.jsonl`);
 process.env.FINGUARD_DATA_FILE = TEST_DATA_FILE;
+process.env.FINGUARD_USERS_FILE = TEST_USERS_FILE;
 process.env.FINGUARD_FEEDBACK_FILE = TEST_FEEDBACK_FILE;
 process.env.SUPPRESS_REQUEST_LOGS = "true";
 after(() => {
-  for (const f of [TEST_DATA_FILE, TEST_FEEDBACK_FILE]) {
+  for (const f of [TEST_DATA_FILE, TEST_USERS_FILE, TEST_FEEDBACK_FILE]) {
     try {
       if (fs.existsSync(f)) fs.unlinkSync(f);
     } catch {
@@ -294,35 +296,47 @@ describe("HTTP REST & SSE API Integration Tests", () => {
     });
     assert.equal(dupReg.status, 409);
 
-    // 2. Trigger all 6 scenarios
+    // 2. Trigger all 6 scenarios (authenticated)
     const scenarios = ["normal", "mule_ring", "structuring", "sim_swap", "social_engineering", "phishing_qr"];
     const createdIds: Record<string, string> = {};
     for (const sc of scenarios) {
       const resp = await fetch(`${baseUrl}/api/simulate/trigger`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: analystHeaders,
         body: JSON.stringify({ scenario: sc }),
       });
       assert.equal(resp.status, 201, `scenario ${sc} failed`);
       const body = await resp.json();
       createdIds[sc] = body.caseItem.caseId;
+      // Verify reverse tokenMap and raw Aadhaar/PAN are NEVER exposed to clients
+      if (body.caseItem.piiRedaction) {
+        assert.deepEqual(body.caseItem.piiRedaction.tokenMap, {});
+      }
+      assert.ok(body.caseItem.event.senderAadhaar.startsWith("XXXX XXXX "));
     }
 
     // 3. Invalid scenario -> 400
     const badSim = await fetch(`${baseUrl}/api/simulate/trigger`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: analystHeaders,
       body: JSON.stringify({ scenario: "not_a_real_scenario" }),
     });
     assert.equal(badSim.status, 400);
 
-    // 4. Unknown case -> 404
-    const notFound = await fetch(`${baseUrl}/api/cases/CASE-DOES-NOT-EXIST`);
+    // 4. Unknown case -> 404 (authenticated)
+    const notFound = await fetch(`${baseUrl}/api/cases/CASE-DOES-NOT-EXIST`, { headers: analystHeaders });
     assert.equal(notFound.status, 404);
 
     // 4b. Unauthenticated access to protected endpoints -> 401
     const muleId = createdIds["mule_ring"];
     for (const [method, endpoint] of [
+      ["GET", "/api/cases"],
+      ["GET", `/api/cases/${muleId}`],
+      ["GET", "/api/stream"],
+      ["POST", "/api/simulate/trigger"],
+      ["POST", "/api/simulate/toggle"],
+      ["POST", "/api/policy/chat"],
+      ["POST", "/api/auth/stream-ticket"],
       ["POST", `/api/cases/${muleId}/decision`],
       ["POST", `/api/cases/${muleId}/dispute`],
       ["GET", `/api/cases/${muleId}/str`],
@@ -366,6 +380,22 @@ describe("HTTP REST & SSE API Integration Tests", () => {
     assert.equal(decided.caseItem.status, "APPROVED_FREEZE_STR");
     assert.equal(decided.caseItem.humanApproval.approvedBy, "Meera Krishnan (PRINCIPAL_OFFICER)");
 
+    // 5b. State-machine RBAC guard: analyst CANNOT overwrite an officer-approved freeze (409)
+    const overwriteAttempt = await fetch(`${baseUrl}/api/cases/${muleId}/decision`, {
+      method: "POST",
+      headers: analystHeaders,
+      body: JSON.stringify({ decision: "RELEASE_FALSE_POSITIVE", notes: "should be blocked" }),
+    });
+    assert.equal(overwriteAttempt.status, 409);
+
+    // Finalized case CANNOT be reopened via /dispute (409)
+    const reopenDispute = await fetch(`${baseUrl}/api/cases/${muleId}/dispute`, {
+      method: "POST",
+      headers: analystHeaders,
+      body: JSON.stringify({ reason: "attempt to reopen finalized freeze" }),
+    });
+    assert.equal(reopenDispute.status, 409);
+
     // 6. FRAUD_ANALYST can release false positive; approvedBy comes from verified token
     const structId = createdIds["structuring"];
     const releaseResp = await fetch(`${baseUrl}/api/cases/${structId}/decision`, {
@@ -398,34 +428,42 @@ describe("HTTP REST & SSE API Integration Tests", () => {
     assert.equal(strResp.humanGovernance.decision, "APPROVE_FREEZE_STR");
     assert.ok(strResp.auditTrail.length >= 2);
 
-    // 9. Simulator toggle on/off
+    // 9. Simulator toggle on/off (authenticated)
     const togOn = await fetch(`${baseUrl}/api/simulate/toggle`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: analystHeaders,
       body: JSON.stringify({ running: true }),
     }).then((r) => r.json());
     assert.equal(togOn.simulatorRunning, true);
 
     const togOff = await fetch(`${baseUrl}/api/simulate/toggle`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: analystHeaders,
       body: JSON.stringify({ running: false }),
     }).then((r) => r.json());
     assert.equal(togOff.simulatorRunning, false);
 
-    // 10. SSE stream connects and emits connected event
+    // 10. SSE stream connects via short-lived stream ticket and emits connected event
+    const ticketResp = await fetch(`${baseUrl}/api/auth/stream-ticket`, {
+      method: "POST",
+      headers: analystHeaders,
+    }).then((r) => r.json());
+    assert.ok(ticketResp.ticket);
     const sseAbort = new AbortController();
-    const sseResp = await fetch(`${baseUrl}/api/stream`, { signal: sseAbort.signal });
+    const sseResp = await fetch(`${baseUrl}/api/stream?ticket=${encodeURIComponent(ticketResp.ticket)}`, {
+      signal: sseAbort.signal,
+    });
+    assert.equal(sseResp.status, 200);
     const reader = sseResp.body!.getReader();
     const chunk = await reader.read();
     const decoded = new TextDecoder().decode(chunk.value);
     assert.ok(decoded.includes("event: connected"), `unexpected SSE payload: ${decoded}`);
     sseAbort.abort();
 
-    // 11. Policy chat & Metrics & Audit
+    // 11. Policy chat & Metrics & Audit (authenticated)
     const chat = await fetch(`${baseUrl}/api/policy/chat`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: analystHeaders,
       body: JSON.stringify({ question: "How many working days for FIU-IND STR?" }),
     }).then((r) => r.json());
     assert.ok(chat.answer.includes("7 working days"));
@@ -483,6 +521,7 @@ describe("HTTP REST & SSE API Integration Tests", () => {
     assert.equal(metrics.liveSession.releasedFalsePositiveCount, 1);
     assert.equal(metrics.drift.overallStatus, "unavailable", "drift must not fake healthy when ML is offline");
     assert.equal(metrics.drift.maxPsi, null);
+    assert.equal(metrics.drift.sampleCount, 8, "driftBuffer must not duplicate events on decision/dispute/STR updates");
 
     const audit = await fetch(`${baseUrl}/api/audit`, { headers: officerHeaders }).then((r) => r.json());
     assert.ok(audit.logs.length >= 11);
@@ -541,7 +580,7 @@ describe("HTTP REST & SSE API Integration Tests", () => {
 
     const badChat = await fetch(`${baseUrl}/api/policy/chat`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: analystHeaders,
       body: JSON.stringify({ question: "hi" }),
     });
     assert.equal(badChat.status, 400);
